@@ -5,6 +5,10 @@
 These notes describe changes on `main`; they do not announce a published release.
 The source of detailed evidence is the [remediation ledger](docs/AUDIT_REMEDIATION.md).
 
+- Builds now require Go 1.27.5. Rebuild and redeploy the router to pick up
+  the Go standard library and HTTP/2 security fixes. Portal development
+  dependencies include patched versions of cross-spawn and minimatch.
+
 - **Admin → Advanced routing** opens on a searchable route list. Create or edit one
   route at a time, review a saved draft and its effect on users, then activate
   it. Aliases, group access and revision history have dedicated views.
