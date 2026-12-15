@@ -187,7 +187,7 @@ bootstrap, local users, external Keycloak setup, backend connections and limits.
 
 ## Development
 
-Host-side development needs Go 1.27.4 and Node 22.23.1+ in addition to Docker. The Compose
+Host-side development needs Go 1.27.5 and Node 22.23.1+ in addition to Docker. The Compose
 stack works with built-in defaults; copy [.env.example](.env.example) to `.env` to change ports
 or credentials. All published ports bind to `127.0.0.1`, and every credential in the stack is a
 public development value.

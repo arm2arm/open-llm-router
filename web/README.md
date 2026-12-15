@@ -57,3 +57,8 @@ TypeScript 7 does not provide the compiler API required by the current ESLint
 parser. Keep both aliases when updating the lockfile so clean installs preserve
 peer dependency checks and select the native compiler consistently. This follows
 [Microsoft's side-by-side migration guidance](https://devblogs.microsoft.com/typescript/announcing-typescript-7-0/).
+
+The override for `@typescript-eslint/typescript-estree` 8.72.2 keeps that
+parser on a patched minimatch release. When upgrading the parser, check
+`npm ls minimatch` and `npm audit` after a clean install. The accessibility
+plugin uses its own compatible minimatch 3.x dependency.

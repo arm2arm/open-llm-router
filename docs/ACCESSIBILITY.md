@@ -15,10 +15,11 @@ access reflow. Horizontally scrolling code examples are named, focusable regions
 
 `npm run lint` enables the recommended `eslint-plugin-jsx-a11y` rules and rejects
 named `div` containers without a role. The tabindex rule permits named `region`
-containers so keyboard users can scroll code examples. ESLint and `@eslint/js`
-are pinned to the compatible 9.39.5 release while jsx-a11y 6.10.2 declares support
-through ESLint 9. Its minimatch dependency uses the patched 3.1.5 API; other
-minimatch consumers retain the project override. `npm audit` checks the lockfile.
+containers so keyboard users can scroll code examples. The plugin's 6.10.2
+release declares support through ESLint 9. A peer override scoped to that
+release lets it use the portal's ESLint 10. The lint job tests that a TSX image
+without alternative text triggers an error and that a labelled image passes.
+Remove the override when upgrading to a release that supports ESLint 10.
 
 Run locally after starting the app:
 

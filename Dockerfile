@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 # Base images are pinned by digest; Dependabot (.github/dependabot.yml) proposes updates.
 
-FROM --platform=$BUILDPLATFORM node:26.13.1-bookworm-slim@sha256:5df79989ed685e09f0a98019db4cebfb22fb9df1a53c0161664a011f7ff6b0f1 AS portal-build
+FROM --platform=$BUILDPLATFORM node:26.14.0-bookworm-slim@sha256:c54438ba7af5c051f986abcbd084d07111a0c442343f3c27941806a4dddcb57c AS portal-build
 WORKDIR /src/web
 COPY web/package*.json ./
 COPY web/scripts/ scripts/
@@ -11,7 +11,7 @@ RUN npm run build
 RUN node scripts/licenses.mjs /out/portal-notices.txt
 
 # The Go version is pinned here and in go.mod; change both together.
-FROM --platform=$BUILDPLATFORM golang:1.27.4@sha256:08bcb99a38f85a265f9a93d1d3323e2440eec333380f3ea26ee0dec9264bb41c AS build
+FROM --platform=$BUILDPLATFORM golang:1.27.5@sha256:69a66737734b5ce5a8fd0d5f4a6f2cfa052d4c5771d9617947b0603680551deb AS build
 ARG TARGETOS
 ARG TARGETARCH
 ARG VERSION=dev
@@ -37,21 +37,21 @@ RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags=
  && CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags="-s -w" -o /out/mock-llm ./cmd/mock-llm \
  && CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags="-s -w" -o /out/olr-loadtest ./cmd/olr-loadtest
 
-FROM gcr.io/distroless/static-debian13:nonroot@sha256:aafe993665bf6200db38a02c11a9351e782a84b6a45e7f33b6695638c88e3931 AS loadtest
+FROM gcr.io/distroless/static-debian13:nonroot@sha256:8ce6dd87e9823c5b48dcfb2c8604714ccb351ce59607327bcc4957448da279b5 AS loadtest
 COPY --from=build /out/olr-loadtest /usr/local/bin/olr-loadtest
 USER nonroot:nonroot
 ENTRYPOINT ["/usr/local/bin/olr-loadtest"]
 
 # Build with `docker build --target mock-llm -t olr-mock-llm .` when only
 # the deterministic test backend is needed.
-FROM gcr.io/distroless/static-debian13:nonroot@sha256:aafe993665bf6200db38a02c11a9351e782a84b6a45e7f33b6695638c88e3931 AS mock-llm
+FROM gcr.io/distroless/static-debian13:nonroot@sha256:8ce6dd87e9823c5b48dcfb2c8604714ccb351ce59607327bcc4957448da279b5 AS mock-llm
 COPY --from=build /out/mock-llm /usr/local/bin/mock-llm
 EXPOSE 8000
 USER nonroot:nonroot
 ENTRYPOINT ["/usr/local/bin/mock-llm"]
 
 # Include Bash and curl for diagnostics from the running router container.
-FROM debian:trixie-slim@sha256:a72b4433de1cf7d6bae0c4cee74d0547f58601a643b3375f070c51600d63b6b2 AS olr
+FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0 AS olr
 RUN apt-get update \
  && apt-get install -y --no-install-recommends bash ca-certificates curl passwd \
  && groupadd --gid 65532 nonroot \
