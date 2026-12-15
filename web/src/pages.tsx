@@ -129,7 +129,7 @@ export function DailyChart() {
                   }}
                   onClick={(e) => e.currentTarget.focus()}
                   onKeyDown={(e) => {
-                    let next = i
+                    let next: number
                     if (e.key === 'ArrowRight' || e.key === 'ArrowDown')
                       next = Math.min(days.length - 1, i + 1)
                     else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp')

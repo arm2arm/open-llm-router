@@ -6,7 +6,7 @@
   "scripts": {
     "postinstall": "node scripts/isolate-go.mjs",
     "dev": "vite --host 127.0.0.1",
-    "lint": "eslint . && prettier --check .",
+    "lint": "eslint . && node --test scripts/eslint.test.mjs && prettier --check .",
     "format": "prettier --write .",
     "typecheck": "tsc --noEmit",
     "build": "tsc --noEmit && vite build",
@@ -14,9 +14,11 @@
     "docs:check": "node --test scripts/check-docs.test.mjs && node scripts/check-docs.mjs"
   },
   "overrides": {
-    "minimatch": "11.0.1",
-    "eslint-plugin-jsx-a11y": {
-      "minimatch": "3.1.5"
+    "@typescript-eslint/typescript-estree@8.72.2": {
+      "minimatch": "11.0.13"
+    },
+    "eslint-plugin-jsx-a11y@6.10.2": {
+      "eslint": "$eslint"
     }
   },
   "dependencies": {
