@@ -3,12 +3,25 @@ updates:
   - package-ecosystem: github-actions
     directory: /
     schedule: {interval: weekly}
+    # CodeQL requires init and analyze to use the same release.
+    groups:
+      codeql:
+        patterns: ["github/codeql-action/*"]
+      codeql-security:
+        applies-to: security-updates
+        patterns: ["github/codeql-action/*"]
   - package-ecosystem: gomod
     directory: /
     schedule: {interval: weekly}
+    groups:
+      opentelemetry:
+        patterns: ["go.opentelemetry.io/otel", "go.opentelemetry.io/otel/*"]
   - package-ecosystem: npm
     directory: /web
     schedule: {interval: weekly}
+    groups:
+      eslint:
+        patterns: ["eslint", "@eslint/js", "typescript-eslint"]
   - package-ecosystem: docker
     directory: /
     schedule: {interval: weekly}
