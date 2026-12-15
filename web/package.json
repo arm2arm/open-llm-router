@@ -8,15 +8,12 @@
     "dev": "vite --host 127.0.0.1",
     "lint": "eslint . && node --test scripts/eslint.test.mjs && prettier --check .",
     "format": "prettier --write .",
-    "typecheck": "tsc --noEmit",
-    "build": "tsc --noEmit && vite build",
+    "typecheck": "node node_modules/@olr/typescript/bin/tsc --noEmit",
+    "build": "npm run typecheck && vite build",
     "test:e2e": "playwright test",
     "docs:check": "node --test scripts/check-docs.test.mjs && node scripts/check-docs.mjs"
   },
   "overrides": {
-    "@typescript-eslint/typescript-estree@8.72.2": {
-      "minimatch": "11.0.13"
-    },
     "eslint-plugin-jsx-a11y@6.10.2": {
       "eslint": "$eslint"
     }
@@ -35,12 +32,12 @@
   "devDependencies": {
     "@axe-core/playwright": "4.14.1",
     "@eslint/js": "10.0.1",
+    "@olr/typescript": "npm:typescript@7.0.2",
     "@playwright/test": "1.66.0",
     "@tailwindcss/vite": "4.3.5",
     "@types/node": "26.6.12",
     "@types/react": "19.3.0",
     "@types/react-dom": "19.3.0",
-    "@typescript/native": "npm:typescript@7.0.2",
     "@vitejs/plugin-react": "6.3.0",
     "eslint": "10.17.0",
     "eslint-plugin-jsx-a11y": "6.10.2",
