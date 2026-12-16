@@ -330,3 +330,81 @@ func TestAgentRecentGrantAndOwnerRevocation(t *testing.T) {
 		request("/api/admin/v1/identity", "GET", "", 401)
 	}
 }
+
+func TestAgentGlobalNetworks(t *testing.T) {
+	f := startPortal(t, usageOptions{portal: func(_ *portal.Handler, cfg *config.Config, _ *pgxpool.Pool, _ *proxy.Handler) {
+		cfg.AdminAPI.Enabled = true
+	}})
+	browser := signInLocalAdmin(t, f)
+	request := func(method, path, body string, want int) []byte {
+		t.Helper()
+		response, data := browser.call(t, method, path, body, f.cfg.Portal.BaseURL)
+		if response.StatusCode != want {
+			t.Fatalf("%s %s status %d want %d", method, path, response.StatusCode, want)
+		}
+		return data
+	}
+	setGlobal := func(networks []string, want int) {
+		t.Helper()
+		body, _ := json.Marshal(map[string]any{"allowed_networks": networks})
+		request("PUT", "/portal/api/admin/agent-networks", string(body), want)
+	}
+	issue := func(networks []string, want int) string {
+		t.Helper()
+		body, _ := json.Marshal(map[string]any{"label": "global allowlist agent", "permissions": []string{"service:read"}, "allowed_networks": networks, "expires_in_days": 1})
+		var out struct{ Key string }
+		_ = json.Unmarshal(request("POST", "/portal/api/admin/agent-keys", string(body), want), &out)
+		return out.Key
+	}
+	identity := func(key string, want int, errorType string) {
+		t.Helper()
+		req, err := http.NewRequestWithContext(t.Context(), "GET", f.router.URL+"/api/admin/v1/identity", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Authorization", "Bearer "+key)
+		// A forged forwarded address must not satisfy the global allowlist.
+		req.Header.Set("X-Forwarded-For", "192.0.2.10")
+		response, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer response.Body.Close()
+		var out struct{ Error struct{ Type string } }
+		_ = json.NewDecoder(response.Body).Decode(&out)
+		if response.StatusCode != want || out.Error.Type != errorType {
+			t.Fatalf("identity status %d %q want %d %q", response.StatusCode, out.Error.Type, want, errorType)
+		}
+	}
+	key := issue([]string{"127.0.0.1"}, 201)
+	identity(key, 200, "")
+	setGlobal([]string{"0.0.0.0/0"}, 400)
+	setGlobal([]string{"192.0.2.0/24"}, 200)
+	// The global allowlist is a ceiling: the key's own network no longer suffices.
+	identity(key, 403, "ip_not_allowed")
+	issue([]string{"127.0.0.1"}, 400)
+	var inventory struct {
+		Global []string `json:"global_networks"`
+		Keys   []struct {
+			Outside []string `json:"outside_global_networks"`
+		}
+	}
+	if err := json.Unmarshal(request("GET", "/portal/api/admin/agent-keys", "", 200), &inventory); err != nil {
+		t.Fatal(err)
+	}
+	if len(inventory.Global) != 1 || inventory.Global[0] != "192.0.2.0/24" || len(inventory.Keys) != 1 || len(inventory.Keys[0].Outside) != 1 {
+		t.Fatal("inventory does not report the global allowlist", inventory)
+	}
+	setGlobal([]string{"127.0.0.0/8", "192.0.2.0/24"}, 200)
+	identity(key, 200, "")
+	narrowKey := issue([]string{"127.0.0.1"}, 201)
+	identity(narrowKey, 200, "")
+	// An empty list removes the ceiling without widening any key.
+	setGlobal([]string{}, 200)
+	identity(key, 200, "")
+	requireAuditAction(t, f.pool, "admin_key.global_networks")
+	var refused int
+	if err := f.pool.QueryRow(t.Context(), `SELECT count(*) FROM audit_events WHERE action='agent.access' AND result='refused'`).Scan(&refused); err != nil || refused == 0 {
+		t.Fatal("global allowlist refusal was not audited", err)
+	}
+}

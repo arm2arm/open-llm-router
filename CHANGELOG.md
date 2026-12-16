@@ -13,6 +13,12 @@ The source of detailed evidence is the [remediation ledger](docs/AUDIT_REMEDIATI
   route at a time, review a saved draft and its effect on users, then activate
   it. Aliases, group access and revision history have dedicated views.
 
+- **Agent access** has a **Global IP allowlist**. Each administration key
+  request must come from an address in both the global list and the key's own
+  networks. New keys must fit inside the list, and the inventory flags existing
+  keys it blocks. It is empty by default, which keeps the previous behaviour.
+  Migration 0037 adds its storage.
+
 - Administration key rotation now identifies a network or permission outside
   the original key's grants. The wizard prompts for sign-in when the server
   requires fresh authentication.

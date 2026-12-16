@@ -78,6 +78,23 @@ address. Malformed, missing, oversized or entirely trusted chains fail closed.
 headers; internal trusted proxies must append correctly. Restrict direct access
 to the router appropriately. Never mark arbitrary client networks as proxies.
 
+### Global IP allowlist
+
+Administrators can set one **Global IP allowlist** under **Agent access**. It
+applies to every administration key, including delegated keys, in addition to
+each key's own networks: a request must come from an address in both lists.
+An empty list (the default) removes this ceiling, so each key's networks are the
+only restriction. The global list never widens a key's access.
+
+It accepts up to 64 addresses or CIDR networks, validated like key networks.
+While it is set, new keys and replacements must use networks inside it; the
+wizard offers **Use global allowlist**. Existing keys with networks outside it
+are flagged in the inventory, and requests from those networks are refused with
+403 `ip_not_allowed` on their next call. The router reads the list on every
+request, without caching. Changing it requires a portal sign-in within
+15 minutes and records an `admin_key.global_networks` history event with the
+previous and new lists. Administration keys cannot read or change it through the API.
+
 The portal reports both the socket peer and resolved client address. IP checks
 run for every REST/MCP request, not just initialization. An MCP gateway would make
 its own egress address the source unless deployed as an explicitly trusted proxy.
@@ -397,7 +414,7 @@ https://hermes-agent.nousresearch.com/docs/reference/mcp-config-reference
 Schema migration 0016 adds independent credential, preview and administration-state
 tables and invalidation triggers. Existing inference credentials remain unchanged.
 Migration 0036 adds the issuing administration key to inference keys; existing
-keys have none. Erasing an administration key's owner keeps the keys it issued
+keys have none. Migration 0037 adds the global IP allowlist, initially empty. Erasing an administration key's owner keeps the keys it issued
 but removes the attribution.
 Database changes retain their transactional audit events. Agent events include
 owner, key ID, coarse source network (IPv4 `/24` or IPv6 `/48`),

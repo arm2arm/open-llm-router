@@ -24,10 +24,12 @@ type AgentKey = {
   revoked: boolean
   last_used: string | null
   last_ip: string | null
+  outside_global_networks?: string[]
 }
 type Inventory = {
   enabled: boolean
   keys: AgentKey[]
+  global_networks: string[]
   permissions: string[]
   source_ip: string
   peer_ip: string
@@ -243,6 +245,11 @@ export function AgentAccessPage({ session }: { session: Session }) {
               automatically.
             </p>
           </div>
+          <GlobalAllowlist
+            current={data.global_networks}
+            detected={data.source_ip}
+            localSignIn={session.auth_method === 'local'}
+          />
           <div className="flex flex-wrap gap-3">
             <Button disabled={!data.enabled} onClick={() => start()}>
               Create administration key
@@ -287,6 +294,12 @@ export function AgentAccessPage({ session }: { session: Session }) {
                     <code>{k.prefix}…</code>
                     <p className="text-sm">{k.permissions.join(', ')}</p>
                     <p>Allowed: {k.allowed_networks.join(', ')}</p>
+                    {!!k.outside_global_networks?.length && (
+                      <p role="status" className="notice">
+                        Blocked by the global IP allowlist:{' '}
+                        {k.outside_global_networks.join(', ')}
+                      </p>
+                    )}
                     <p className="text-sm text-muted-foreground">
                       Expires {new Date(k.expires).toLocaleString()}. Last used{' '}
                       {k.last_used
@@ -495,6 +508,23 @@ export function AgentAccessPage({ session }: { session: Session }) {
                     network outside those ranges, use Create administration key.
                   </p>
                 )}
+                {!!data?.global_networks.length && (
+                  <div className="grid gap-2">
+                    <p className="text-sm">
+                      Networks must be within the global IP allowlist:{' '}
+                      {data.global_networks.join(', ')}.
+                    </p>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() =>
+                        setNetworks(data.global_networks.join('\n'))
+                      }
+                    >
+                      Use global allowlist
+                    </Button>
+                  </div>
+                )}
                 <label className="grid gap-2">
                   Approved IP addresses or CIDRs
                   <textarea
@@ -675,6 +705,132 @@ export function AgentAccessPage({ session }: { session: Session }) {
         </DialogContent>
       </Dialog>
     </section>
+  )
+}
+
+function GlobalAllowlist({
+  current,
+  detected,
+  localSignIn,
+}: {
+  current: string[]
+  detected: string
+  localSignIn: boolean
+}) {
+  const cache = useQueryClient()
+  const [editing, setEditing] = useState(false)
+  const [networks, setNetworks] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<Error | null>(null)
+  const entries = networks.split(/[\s,]+/).filter(Boolean)
+  function edit() {
+    setNetworks(current.join('\n'))
+    setError(null)
+    setEditing(true)
+  }
+  async function save(event: FormEvent) {
+    event.preventDefault()
+    if (busy) return
+    setBusy(true)
+    setError(null)
+    try {
+      await request('admin/agent-networks', 'PUT', {
+        allowed_networks: entries,
+      })
+      await cache.invalidateQueries({ queryKey: ['agent-keys'] })
+      setEditing(false)
+    } catch (e) {
+      setError(e instanceof Error ? e : new Error('Saving failed.'))
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <div className="rounded-lg border p-4 grid gap-2">
+      <h2 className="font-semibold">Global IP allowlist</h2>
+      <p className="text-sm text-muted-foreground">
+        Applies to every administration key, in addition to each key’s own
+        networks. A request must match both. Leave empty to rely on per-key
+        networks only.
+      </p>
+      {!editing && (
+        <>
+          <p>
+            {current.length
+              ? `Allowed: ${current.join(', ')}`
+              : 'Not set. Each key’s own networks apply.'}
+          </p>
+          <div>
+            <Button variant="outline" onClick={edit}>
+              Edit global allowlist
+            </Button>
+          </div>
+        </>
+      )}
+      {editing && (
+        <form onSubmit={save} className="grid gap-3">
+          <label className="grid gap-2">
+            Global IP addresses or CIDRs
+            <textarea
+              className="rounded border bg-background p-2"
+              rows={4}
+              value={networks}
+              onChange={(e) => setNetworks(e.target.value)}
+              placeholder={'10.0.0.0/8\n2001:db8::/48'}
+            />
+          </label>
+          <p className="text-sm">
+            Up to 64 IPv4 or IPv6 addresses or CIDRs; /0 networks are rejected.
+            Keys with networks outside this list stop working on their next
+            request from those addresses.
+          </p>
+          {error && (
+            <p role="alert" className="error">
+              {error.message}
+            </p>
+          )}
+          {error instanceof ApiError &&
+            (error.code === 'reauthentication_required' ||
+              error.status === 401) && (
+              <a
+                className="underline"
+                href={`/portal/sign-in/${localSignIn ? 'local' : 'keycloak'}?next=/portal/admin/agents`}
+              >
+                {localSignIn
+                  ? 'Sign in again as local administrator'
+                  : 'Sign in again with Keycloak'}
+              </a>
+            )}
+          <div className="flex flex-wrap gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              disabled={!detected}
+              onClick={() =>
+                setNetworks([...entries, detected].filter(Boolean).join('\n'))
+              }
+            >
+              Add my detected address
+            </Button>
+            <Button disabled={busy}>
+              {busy
+                ? 'Saving…'
+                : entries.length
+                  ? 'Save global allowlist'
+                  : 'Remove global allowlist'}
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={busy}
+              onClick={() => setEditing(false)}
+            >
+              Cancel
+            </Button>
+          </div>
+        </form>
+      )}
+    </div>
   )
 }
 

@@ -79,6 +79,27 @@ export async function checkAgentAccess(
       secret,
     ),
   ).toBe(false)
+  // The global allowlist is a ceiling over every key's own networks.
+  const identityStatus = async () =>
+    (
+      await request.get(`${base}/api/admin/v1/identity`, { headers: auth })
+    ).status()
+  const globalNetworks = page.getByLabel('Global IP addresses or CIDRs')
+  await page.getByRole('button', { name: 'Edit global allowlist' }).click()
+  await globalNetworks.fill('192.0.2.0/24')
+  await page.getByRole('button', { name: 'Save global allowlist' }).click()
+  await expect(page.getByText('Allowed: 192.0.2.0/24')).toBeVisible()
+  await expect(
+    page.getByText(/^Blocked by the global IP allowlist/).first(),
+  ).toBeVisible()
+  expect(await identityStatus()).toBe(403)
+  await page.getByRole('button', { name: 'Edit global allowlist' }).click()
+  await globalNetworks.fill('')
+  await page.getByRole('button', { name: 'Remove global allowlist' }).click()
+  await expect(
+    page.getByText('Not set. Each key’s own networks apply.'),
+  ).toBeVisible()
+  expect(await identityStatus()).toBe(200)
   const card = page
     .getByRole('article')
     .filter({ has: page.getByRole('heading', { name: label, exact: true }) })

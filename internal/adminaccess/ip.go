@@ -10,11 +10,26 @@ import (
 	"strings"
 )
 
+// MaxNetworks bounds both per-key and global allowlists.
+const MaxNetworks = 64
+
 // Networks validates an explicit allowlist; unrestricted networks are forbidden.
 func Networks(values []string) ([]string, error) {
-	if len(values) == 0 || len(values) > 64 {
+	if len(values) == 0 || len(values) > MaxNetworks {
 		return nil, errors.New("choose 1 to 64 IP addresses or CIDR networks")
 	}
+	return canonical(values)
+}
+
+// GlobalNetworksInput validates the global allowlist. Empty removes the ceiling.
+func GlobalNetworksInput(values []string) ([]string, error) {
+	if len(values) > MaxNetworks {
+		return nil, errors.New("choose at most 64 IP addresses or CIDR networks")
+	}
+	return canonical(values)
+}
+
+func canonical(values []string) ([]string, error) {
 	out := []string{}
 	for _, value := range values {
 		value = strings.TrimSpace(value)

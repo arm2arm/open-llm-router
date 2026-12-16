@@ -104,6 +104,13 @@ func (h *Handler) agentIdentity(r *http.Request) (agentIdentity, error) {
 	if !adminaccess.Contains(k.Networks, ip) {
 		return identity, errAgentIP
 	}
+	global, err := adminaccess.GlobalNetworks(r.Context(), h.pool)
+	if err != nil {
+		return identity, err
+	}
+	if !adminaccess.AllowedGlobally(global, ip) {
+		return identity, errAgentGlobalIP
+	}
 	transport := "rest"
 	if strings.HasSuffix(r.URL.Path, "/mcp") {
 		transport = "mcp"
@@ -114,6 +121,7 @@ func (h *Handler) agentIdentity(r *http.Request) (agentIdentity, error) {
 
 var errAgentSource = errors.New("client IP cannot be resolved; check the trusted proxy chain")
 var errAgentIP = errors.New("source IP is not allowed by this key")
+var errAgentGlobalIP = errors.New("source IP is not allowed by the global IP allowlist for agent access")
 
 func (h *Handler) agentAuth(next func(http.ResponseWriter, *http.Request, agentIdentity)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -156,7 +164,7 @@ func (h *Handler) agentAuth(next func(http.ResponseWriter, *http.Request, agentI
 				}
 				release()
 			}
-			if errors.Is(err, errAgentIP) {
+			if errors.Is(err, errAgentIP) || errors.Is(err, errAgentGlobalIP) {
 				// A valid credential denied by its source restriction cannot
 				// multiply permanent history by rotating source addresses.
 				release, ok := h.agentFailures.acquire("denied-key:"+identity.Key.ID, 5, 1)
@@ -233,6 +241,7 @@ func (h *Handler) registerAgent() {
 	h.mux.HandleFunc("POST /portal/api/admin/agent-keys", h.admin(h.agentIssue))
 	h.mux.HandleFunc("PUT /portal/api/admin/agent-keys/{id}", h.admin(h.agentNarrow))
 	h.mux.HandleFunc("DELETE /portal/api/admin/agent-keys/{id}", h.admin(h.agentRevoke))
+	h.mux.HandleFunc("PUT /portal/api/admin/agent-networks", h.admin(h.agentGlobalNetworks))
 }
 func (h *Handler) agentMe(w http.ResponseWriter, _ *http.Request, a agentIdentity) {
 	respond(w, 200, map[string]any{"user_id": a.User.ID, "key_id": a.Key.ID, "permissions": a.Key.Permissions, "source_ip": a.IP.String(), "expires": a.Key.Expires, "allowed_networks": a.Key.Networks})
@@ -243,12 +252,22 @@ func (h *Handler) agentKeys(w http.ResponseWriter, r *http.Request, u user) {
 		unavailable(w)
 		return
 	}
+	global, err := adminaccess.GlobalNetworks(r.Context(), h.pool)
+	if err != nil {
+		unavailable(w)
+		return
+	}
+	for i := range keys {
+		if !keys[i].Revoked {
+			keys[i].OutsideGlobal = adminaccess.OutsideGlobal(keys[i].Networks, global)
+		}
+	}
 	ip, ipErr := adminaccess.ClientIP(r, h.cfg.AdminAPI.TrustedProxyCIDRs)
 	detected := ""
 	if ipErr == nil {
 		detected = ip.String()
 	}
-	respond(w, 200, map[string]any{"enabled": h.cfg.AdminAPI.Enabled, "keys": keys, "permissions": adminaccess.Permissions, "source_ip": detected, "peer_ip": clientAddress(r), "proxy_trusted": adminaccess.Contains(h.cfg.AdminAPI.TrustedProxyCIDRs, netip.MustParseAddr(positiveIP(clientAddress(r)))), "address_error": ipErr != nil, "base_url": h.cfg.Portal.BaseURL, "max_lifetime_days": positive(h.cfg.AdminAPI.MaxLifetimeDays, 90), "default_lifetime_days": positive(h.cfg.AdminAPI.DefaultLifetimeDays, 7)})
+	respond(w, 200, map[string]any{"enabled": h.cfg.AdminAPI.Enabled, "keys": keys, "global_networks": global, "permissions": adminaccess.Permissions, "source_ip": detected, "peer_ip": clientAddress(r), "proxy_trusted": adminaccess.Contains(h.cfg.AdminAPI.TrustedProxyCIDRs, netip.MustParseAddr(positiveIP(clientAddress(r)))), "address_error": ipErr != nil, "base_url": h.cfg.Portal.BaseURL, "max_lifetime_days": positive(h.cfg.AdminAPI.MaxLifetimeDays, 90), "default_lifetime_days": positive(h.cfg.AdminAPI.DefaultLifetimeDays, 7)})
 }
 func positiveIP(ip string) string {
 	if _, err := netip.ParseAddr(ip); err != nil {
@@ -284,6 +303,15 @@ func (h *Handler) issueAgentKey(w http.ResponseWriter, r *http.Request, u user, 
 		fail(w, 400, "invalid_request_error", err.Error())
 		return
 	}
+	global, err := adminaccess.GlobalNetworks(r.Context(), h.pool)
+	if err != nil {
+		unavailable(w)
+		return
+	}
+	if err := adminaccess.WithinGlobal(c.Networks, global); err != nil {
+		fail(w, 400, "invalid_request_error", err.Error())
+		return
+	}
 	k, secret, err := adminaccess.Issue(r.Context(), h.pool, u.ID, c, parent, positive(h.cfg.AdminAPI.MaxActiveKeys, 10), portalActor(u))
 	if errors.Is(err, adminaccess.ErrDenied) {
 		fail(w, 403, "permission_error", err.Error())
@@ -299,6 +327,31 @@ func (h *Handler) issueAgentKey(w http.ResponseWriter, r *http.Request, u user, 
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	respond(w, 201, map[string]any{"key": secret, "metadata": k})
+}
+
+// agentGlobalNetworks replaces the global allowlist. It is browser-only: an
+// administration key cannot change the ceiling that applies to itself.
+func (h *Handler) agentGlobalNetworks(w http.ResponseWriter, r *http.Request, u user) {
+	var body struct {
+		Networks []string `json:"allowed_networks"`
+	}
+	if !h.jsonBody(w, r, &body) {
+		return
+	}
+	if time.Since(u.SessionCreated) > recentLocalSignIn {
+		fail(w, 403, "reauthentication_required", "Your last sign-in was over 15 minutes ago. Sign in again to change the global IP allowlist.")
+		return
+	}
+	networks, err := adminaccess.SetGlobalNetworks(r.Context(), h.pool, body.Networks, portalActor(u))
+	if errors.Is(err, adminaccess.ErrInput) {
+		fail(w, 400, "invalid_request_error", err.Error())
+		return
+	}
+	if err != nil {
+		unavailable(w)
+		return
+	}
+	respond(w, 200, map[string]any{"global_networks": networks})
 }
 func (h *Handler) agentRevoke(w http.ResponseWriter, r *http.Request, u user) {
 	var body struct{}
