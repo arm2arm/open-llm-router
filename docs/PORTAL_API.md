@@ -38,7 +38,9 @@ fields relevant to that operation rather than an exhaustive response schema.
   Unknown, disabled, SSO-only users and wrong passwords return the same 401 error.
   Local identity is keyed by the exact local username, never linked to an SSO identity.
 - `GET /portal/api/auth/session`: returns the session's `auth_method` (`local` or `oidc`)
-  and `must_change_password`, including for restricted sessions. A required-change session
+  and `must_change_password`, including for restricted sessions. `recent_sign_in_seconds`
+  is the time left in the 15-minute recent sign-in window that some administrator
+  changes require (0 once closed); the database clock measures it. A required-change session
   gets 403 `password_change_required` on all other authenticated APIs except password
   change and logout. No inference or Admin access is granted before the first change.
 - `POST /portal/password`: requires a local session and accepts
@@ -752,7 +754,9 @@ MCP transport, permissions and proxy trust contract. Browser key management uses
 admin sessions and the existing same-origin JSON protections:
 
 - `GET /portal/api/admin/agent-keys`: own key metadata, permission catalog,
-  detected/peer IP, proxy status and site lifetime defaults.
+  detected/peer IP, proxy status, site lifetime defaults and `global_networks`.
+  Each non-revoked key lists `outside_global_networks` when the global
+  allowlist does not cover some of its networks.
 - `POST /portal/api/admin/agent-keys`: `{label, permissions, allowed_networks,
   expires_in_days}`; returns `{key, metadata}` once. Requires a recent sign-in;
   sensitive scopes (`authentication:write`, `users:credentials`,
@@ -764,6 +768,10 @@ admin sessions and the existing same-origin JSON protections:
   (RFC3339 expiration). Only reduces authority and invalidates descendants.
 - `DELETE /portal/api/admin/agent-keys/{id}`: revokes an owned key and disables its
   descendants. Browser revocation remains available when agent access is disabled.
+- `PUT /portal/api/admin/agent-networks`: `{allowed_networks}` replaces the global
+  IP allowlist, which every administration key request must also satisfy. Up to 64
+  entries; `[]` removes it. Requires a recent sign-in. Issuance rejects key
+  networks outside a non-empty list with 400. Returns `{global_networks}`.
 
 Managed settings documents are limited to 256 KiB of encoded JSON. Routing draft
 requests allow a 512 KiB envelope for the document, secrets and revision metadata.

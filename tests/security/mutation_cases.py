@@ -90,6 +90,7 @@ audit_tests = {
     "user.identity_sync": "TestExpiredKeyDeletionOwnerAndHistory",
     **{action: "TestAgentAdministrationLifecycle" for action in ["agent.preview", "agent.apply", "agent.read", "agent.access"]},
     **{action: key_test for action in ["admin_key.issue", "admin_key.revoke", "admin_key.narrow"]},
+    "admin_key.global_networks": "TestAgentGlobalNetworks",
     "settings.apply": "TestAdminRoutingRevisions",
     "settings.validate": "TestAdminRoutingRevisions",
     "endpoints.activate": "TestEndpointConfigurationLifecyclePersistenceAndGuards",
@@ -101,6 +102,10 @@ for action, test in audit_tests.items():
     integration("history-" + action, test,
                 ("internal/audit/audit.go", signature, signature + f'\n\tif e.Action == "{action}" {{ return nil }}'))
 
+integration("global-networks-request", "TestAgentGlobalNetworks",
+            (agent, "if !adminaccess.AllowedGlobally(global, ip) {", "if false && !adminaccess.AllowedGlobally(global, ip) {"))
+integration("global-networks-issuance", "TestAgentGlobalNetworks",
+            (agent, "if err := adminaccess.WithinGlobal(c.Networks, global); err != nil {", "if err := adminaccess.WithinGlobal(c.Networks, global); false && err != nil {"))
 integration("routing-admin-demotion-all-layers", "TestLegacyRoutingRollbackKeepsDeploymentAdministratorsKeys",
             ("internal/db/migrations/0016_admin_agent_access.sql", "IF NEW.domain='routing' AND", "IF false AND NEW.domain='routing' AND"),
             ("internal/db/migrations/0029_legacy_routing_administration.sql", "IF NEW.domain='routing' AND", "IF false AND NEW.domain='routing' AND"),
