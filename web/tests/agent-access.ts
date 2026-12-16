@@ -194,5 +194,46 @@ export async function checkAgentAccess(
   await expect(
     replacementCard.getByText('Revoked', { exact: true }),
   ).toBeVisible()
+  // An expired recent sign-in is explained before creation, and signing in
+  // again returns to the review step with the wizard's choices intact.
+  const session = '**/portal/api/auth/session'
+  await page.route(session, async (route) => {
+    const response = await route.fetch()
+    await route.fulfill({
+      response,
+      json: { ...(await response.json()), recent_sign_in_seconds: 0 },
+    })
+  })
+  await page.reload()
+  const resumed = `${label} after sign-in`
+  await page.getByRole('button', { name: 'Create administration key' }).click()
+  await page.getByLabel('Agent or purpose').fill(resumed)
+  await next.click()
+  await page.getByRole('button', { name: 'Add my detected address' }).click()
+  await next.click()
+  await next.click()
+  await expect(dialog.getByRole('status')).toContainText(
+    'needs a sign-in within the last 15 minutes',
+  )
+  await page.unroute(session)
+  await dialog
+    .getByRole('link', { name: 'Sign in again as local administrator' })
+    .click()
+  await page.getByLabel('Local username', { exact: true }).fill('admin')
+  await page.getByLabel('Local password', { exact: true }).fill(password)
+  await page.getByRole('button', { name: 'Sign in with local account' }).click()
+  await expect(
+    page.getByRole('heading', { name: 'Review access' }),
+  ).toBeVisible()
+  await expect(dialog.getByText(resumed, { exact: false })).toBeVisible()
+  await expect(dialog.getByRole('status')).toHaveCount(0)
+  await create.click()
+  await expect(
+    page.getByRole('heading', { name: 'Save your administration key' }),
+  ).toBeVisible()
+  await page.getByRole('button', { name: 'I saved the key' }).click()
+  expect(
+    await page.evaluate(() => sessionStorage.getItem('olr-agent-key-draft')),
+  ).toBeNull()
   expect(errors).toEqual([])
 }

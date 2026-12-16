@@ -39,6 +39,10 @@ agents cannot change them through this API. Use HTTPS for remote connections.
 3. Review the permission and address summary. Issuance requires a sign-in within
    15 minutes. Authentication writes, user credential operations, user key
    issuance and delegation require a recent **local** administrator session.
+   The review step warns when either requirement is not met. **Sign in again**
+   returns to the review step with your choices kept in this browser tab; key
+   secrets are never stored. A refusal states whether the session is too old or
+   uses Keycloak instead of a local account.
 4. Copy the key once and store it in the agent profile's secret environment. Keys
    are never recoverable; configuration downloads contain placeholders only.
 5. From the agent host, call the identity endpoint and verify its reported source

@@ -38,7 +38,9 @@ fields relevant to that operation rather than an exhaustive response schema.
   Unknown, disabled, SSO-only users and wrong passwords return the same 401 error.
   Local identity is keyed by the exact local username, never linked to an SSO identity.
 - `GET /portal/api/auth/session`: returns the session's `auth_method` (`local` or `oidc`)
-  and `must_change_password`, including for restricted sessions. A required-change session
+  and `must_change_password`, including for restricted sessions. `recent_sign_in_seconds`
+  is the time left in the 15-minute recent sign-in window that some administrator
+  changes require (0 once closed); the database clock measures it. A required-change session
   gets 403 `password_change_required` on all other authenticated APIs except password
   change and logout. No inference or Admin access is granted before the first change.
 - `POST /portal/password`: requires a local session and accepts

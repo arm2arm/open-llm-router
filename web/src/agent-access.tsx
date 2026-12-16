@@ -53,6 +53,23 @@ const sensitive = [
   'admin_keys:delegate',
   'user_keys:issue',
 ]
+// Wizard choices survive a sign-in redirect. Never includes a key secret.
+const draftStorage = 'olr-agent-key-draft'
+type Draft = {
+  label: string
+  permissions: string[]
+  networks: string
+  days: number
+  rotation: AgentKey | null
+}
+function readDraft(): Draft | null {
+  try {
+    const value = sessionStorage.getItem(draftStorage)
+    return value ? (JSON.parse(value) as Draft) : null
+  } catch {
+    return null
+  }
+}
 const userKeyWarning =
   'This key can create inference keys for any eligible SSO user, including users who have never signed in. Give it only to an application that verifies who its users are.'
 const permissionHelp: Record<string, string> = {
@@ -68,33 +85,80 @@ const permissionHelp: Record<string, string> = {
 export function AgentAccessPage({ session }: { session: Session }) {
   const cache = useQueryClient()
   const [now, setNow] = useState(() => Date.now())
+  // The server stays authoritative; this only warns before the last step.
+  const [recentUntil] = useState(
+    // Unknown (an older router) never warns early.
+    () =>
+      session.recent_sign_in_seconds === undefined
+        ? Infinity
+        : Date.now() + session.recent_sign_in_seconds * 1000,
+  )
+  const [draft] = useState(readDraft)
+  useEffect(() => {
+    try {
+      sessionStorage.removeItem(draftStorage)
+    } catch {
+      // Nothing to clear when storage is unavailable.
+    }
+  }, [])
   useEffect(() => {
     const timer = window.setInterval(() => setNow(Date.now()), 60000)
     return () => window.clearInterval(timer)
   }, [])
   const inventory = useQuery({
     queryKey: ['agent-keys'],
-    queryFn: () => api<Inventory>('admin/agent-keys'),
+    // An older router omits the global allowlist; treat it as unset.
+    queryFn: () =>
+      api<Inventory>('admin/agent-keys').then((inventory) => ({
+        ...inventory,
+        global_networks: inventory.global_networks ?? [],
+      })),
   })
-  const [open, setOpen] = useState(false)
-  const [step, setStep] = useState(0)
-  const [label, setLabel] = useState('')
-  const [permissions, setPermissions] = useState<string[]>(observer)
-  const [networks, setNetworks] = useState('')
-  const [days, setDays] = useState(7)
+  // A restored draft reopens at review; the server rechecks everything.
+  const [open, setOpen] = useState(!!draft)
+  const [step, setStep] = useState(draft ? 3 : 0)
+  const [label, setLabel] = useState(draft?.label ?? '')
+  const [permissions, setPermissions] = useState<string[]>(
+    draft?.permissions ?? observer,
+  )
+  const [networks, setNetworks] = useState(draft?.networks ?? '')
+  const [days, setDays] = useState(draft?.days ?? 7)
   const [secret, setSecret] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<Error | null>(null)
   const [revokeError, setRevokeError] = useState('')
   const [filter, setFilter] = useState('')
   const [selected, setSelected] = useState<AgentKey | null>(null)
-  const [rotation, setRotation] = useState<AgentKey | null>(null)
+  const [rotation, setRotation] = useState<AgentKey | null>(
+    draft?.rotation ?? null,
+  )
   const [restrict, setRestrict] = useState<AgentKey | null>(null)
   const [copied, setCopied] = useState(false)
   const data = inventory.data
-  const localSignIn =
-    session.auth_method === 'local' ||
-    permissions.some((p) => sensitive.includes(p))
+  const needsLocal = permissions.some((p) => sensitive.includes(p))
+  const localSignIn = session.auth_method === 'local' || needsLocal
+  const signInProblem =
+    needsLocal && session.auth_method !== 'local'
+      ? 'These permissions need a local administrator sign-in. You are signed in with Keycloak.'
+      : now >= recentUntil
+        ? 'Creating a key needs a sign-in within the last 15 minutes. Sign in again; your choices on this form are kept.'
+        : ''
+  function signInAgain() {
+    try {
+      sessionStorage.setItem(
+        draftStorage,
+        JSON.stringify({
+          label,
+          permissions,
+          networks,
+          days,
+          rotation,
+        } satisfies Draft),
+      )
+    } catch {
+      // Storage may be unavailable; signing in still works without the draft.
+    }
+  }
   const entries = networks.split(/[\s,]+/).filter(Boolean)
   const validDays =
     Number.isInteger(days) &&
@@ -587,6 +651,11 @@ export function AgentAccessPage({ session }: { session: Session }) {
                     {userKeyWarning}
                   </p>
                 )}
+                {signInProblem && !error && (
+                  <p role="status" className="notice">
+                    {signInProblem}
+                  </p>
+                )}
               </>
             )}
             {step === 4 && (
@@ -623,18 +692,20 @@ export function AgentAccessPage({ session }: { session: Session }) {
                 {error.message}
               </p>
             )}
-            {error instanceof ApiError &&
-              (error.code === 'reauthentication_required' ||
-                error.status === 401) && (
-                <a
-                  className="underline"
-                  href={`/portal/sign-in/${localSignIn ? 'local' : 'keycloak'}?next=/portal/admin/agents`}
-                >
-                  {localSignIn
-                    ? 'Sign in again as local administrator'
-                    : 'Sign in again with Keycloak'}
-                </a>
-              )}
+            {((step === 3 && signInProblem) ||
+              (error instanceof ApiError &&
+                (error.code === 'reauthentication_required' ||
+                  error.status === 401))) && (
+              <a
+                className="underline"
+                href={`/portal/sign-in/${localSignIn ? 'local' : 'keycloak'}?next=/portal/admin/agents`}
+                onClick={signInAgain}
+              >
+                {localSignIn
+                  ? 'Sign in again as local administrator'
+                  : 'Sign in again with Keycloak'}
+              </a>
+            )}
             <div className="flex flex-wrap gap-2">
               {step > 0 && step < 4 && (
                 <Button

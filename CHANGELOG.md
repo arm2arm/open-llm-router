@@ -19,6 +19,12 @@ The source of detailed evidence is the [remediation ledger](docs/AUDIT_REMEDIATI
   keys it blocks. It is empty by default, which keeps the previous behaviour.
   Migration 0037 adds its storage.
 
+- Creating an administration key explains a missing recent sign-in on the review
+  step and says whether the session is too old or not a local one. Signing in
+  again returns to the review step with the wizard's choices kept. Session age
+  for the 15-minute window is now measured by the database clock, so clock skew
+  between router and database cannot reject a fresh sign-in.
+
 - Administration key rotation now identifies a network or permission outside
   the original key's grants. The wizard prompts for sign-in when the server
   requires fresh authentication.

@@ -280,13 +280,17 @@ func TestAgentRecentGrantAndOwnerRevocation(t *testing.T) {
 		}
 		var out struct {
 			Key   string
-			Error struct{ Type string }
+			Error struct{ Type, Message string }
 		}
 		if err := json.Unmarshal(data, &out); err != nil {
 			t.Fatal(err)
 		}
 		if want == 403 && (out.Error.Type != "reauthentication_required" || out.Key != "") {
 			t.Fatal("expected a sign-in challenge")
+		}
+		// The refusal names the failed requirement: method for sensitive scopes, age otherwise.
+		if explanation := map[bool]string{true: "signed in with Keycloak", false: "minutes ago"}[adminaccess.Sensitive(permissions)]; want == 403 && !strings.Contains(out.Error.Message, explanation) {
+			t.Fatalf("sign-in challenge %q does not mention %q", out.Error.Message, explanation)
 		}
 		return out.Key
 	}
@@ -406,5 +410,61 @@ func TestAgentGlobalNetworks(t *testing.T) {
 	var refused int
 	if err := f.pool.QueryRow(t.Context(), `SELECT count(*) FROM audit_events WHERE action='agent.access' AND result='refused'`).Scan(&refused); err != nil || refused == 0 {
 		t.Fatal("global allowlist refusal was not audited", err)
+	}
+}
+
+// The recent sign-in window is measured by the database clock that created the
+// session, and refusals say which requirement failed.
+func TestAgentIssuanceRecentSignIn(t *testing.T) {
+	f := startPortal(t, usageOptions{portal: func(_ *portal.Handler, cfg *config.Config, _ *pgxpool.Pool, _ *proxy.Handler) {
+		cfg.AdminAPI.Enabled = true
+	}})
+	browser := signInLocalAdmin(t, f)
+	remaining := func() int {
+		t.Helper()
+		_, data := browser.call(t, "GET", "/portal/api/auth/session", "", "")
+		var out struct {
+			Seconds *int `json:"recent_sign_in_seconds"`
+		}
+		if err := json.Unmarshal(data, &out); err != nil || out.Seconds == nil {
+			t.Fatal("session does not report the recent sign-in window", err)
+		}
+		return *out.Seconds
+	}
+	issue := func(want int, message string) {
+		t.Helper()
+		body, _ := json.Marshal(map[string]any{"label": "sensitive agent", "permissions": []string{"admin_keys:delegate", "admin_keys:write"}, "allowed_networks": []string{"127.0.0.1"}, "expires_in_days": 1})
+		response, data := browser.call(t, "POST", "/portal/api/admin/agent-keys", string(body), f.cfg.Portal.BaseURL)
+		var out struct {
+			Error struct{ Type, Message string }
+		}
+		_ = json.Unmarshal(data, &out)
+		if response.StatusCode != want || !strings.Contains(out.Error.Message, message) {
+			t.Fatalf("issue status %d %q want %d containing %q", response.StatusCode, out.Error.Message, want, message)
+		}
+	}
+	age := func(minutes int) {
+		t.Helper()
+		if _, err := f.pool.Exec(t.Context(), `UPDATE sessions SET created=clock_timestamp()-$1::int*interval '1 minute'`, minutes); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if seconds := remaining(); seconds < 800 || seconds > 900 {
+		t.Fatal("fresh local session window", seconds)
+	}
+	issue(201, "")
+	age(14)
+	if seconds := remaining(); seconds < 1 || seconds > 60 {
+		t.Fatal("aged session window", seconds)
+	}
+	issue(201, "")
+	age(20)
+	if seconds := remaining(); seconds != 0 {
+		t.Fatal("expired session window", seconds)
+	}
+	issue(403, "Your sign-in was 20 minutes ago")
+	response, _ := browser.call(t, "PUT", "/portal/api/admin/agent-networks", `{"allowed_networks":["127.0.0.1"]}`, f.cfg.Portal.BaseURL)
+	if response.StatusCode != 403 {
+		t.Fatal("stale session changed the global allowlist", response.StatusCode)
 	}
 }

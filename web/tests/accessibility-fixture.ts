@@ -226,6 +226,7 @@ export async function mockAccessiblePortal(page: Page) {
       body = {
         enabled: true,
         keys: [agentKey],
+        global_networks: [],
         permissions,
         source_ip: '2001:db8:1234:5678::1',
         peer_ip: '2001:db8::1',

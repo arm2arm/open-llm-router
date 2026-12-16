@@ -102,6 +102,8 @@ export async function api<T>(
 export type Session = {
   auth_method: 'local' | 'oidc'
   must_change_password: boolean
+  /** Seconds left in the 15-minute recent sign-in window; 0 once closed. */
+  recent_sign_in_seconds?: number
 }
 export type AuthMethods = {
   privacy_notice_url?: string
