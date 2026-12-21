@@ -153,7 +153,17 @@ for (const sensitive of [false, true]) {
       .click()
     await next.click()
     await next.click()
-    await expect(signIn).toHaveCount(0)
+    // Sensitive grants explain the Keycloak session before submission; the
+    // read-only case learns about a stale sign-in from the server.
+    if (sensitive) {
+      await expect(dialog.getByRole('status')).toContainText(
+        'You are signed in with Keycloak',
+      )
+      await expect(signIn).toHaveAttribute(
+        'href',
+        '/portal/sign-in/local?next=/portal/admin/agents',
+      )
+    } else await expect(signIn).toHaveCount(0)
     await dialog.getByRole('button', { name: 'Create key' }).click()
     await expect(signIn).toHaveAttribute(
       'href',

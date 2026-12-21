@@ -37,7 +37,21 @@ func portalActor(u user) audit.Actor {
 }
 
 func recentLocal(u user) bool {
-	return u.AuthMethod == "local" && time.Since(u.SessionCreated) <= recentLocalSignIn
+	return u.AuthMethod == "local" && recentSignIn(u) > 0
+}
+
+// recentSignIn is the time left in the recent sign-in window; zero once it closed.
+func recentSignIn(u user) time.Duration {
+	return max(0, recentLocalSignIn-time.Since(u.SessionCreated))
+}
+
+// reauthentication explains which part of a recent-sign-in requirement failed.
+func reauthentication(u user, local bool, action string) string {
+	if local && u.AuthMethod != "local" {
+		return "You are signed in with Keycloak. Sign in with a local administrator account to " + action + "."
+	}
+	minutes := int(time.Since(u.SessionCreated) / time.Minute)
+	return fmt.Sprintf("Your sign-in was %d minutes ago; this needs one within the last 15 minutes. Sign in again to %s.", minutes, action)
 }
 
 // settingsAdmin guards changes, checks and test sign-ins.

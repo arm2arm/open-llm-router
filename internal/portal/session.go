@@ -40,15 +40,20 @@ func (h *Handler) session(r *http.Request) (user, error) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 	defer cancel()
+	// Session age is measured by the database clock that stamped the session,
+	// so clock skew between router and database cannot shorten or extend the
+	// recent sign-in window.
+	var age float64
 	err := h.pool.QueryRow(ctx, `SELECT u.id,u.username,u.email,u.groups,u.protected_admin,
-		s.auth_method,(s.scope='password_change' OR COALESCE(c.must_change_password,false)),s.created,u.full_name,u.given_name,u.family_name,u.institution,
+		s.auth_method,(s.scope='password_change' OR COALESCE(c.must_change_password,false)),extract(epoch FROM clock_timestamp()-s.created)::float8,u.full_name,u.given_name,u.family_name,u.institution,
 		(SELECT jsonb_object_agg(o.field,o.value) FROM quota_overrides o WHERE o.user_id=u.id)
 		FROM sessions s JOIN users u ON u.id=s.user_id
 		LEFT JOIN local_credentials c ON c.user_id=u.id
 		WHERE s.id_hash=$1 AND s.expires>clock_timestamp() AND u.enabled AND
 		((s.auth_method='oidc' AND u.issuer<>'local' AND u.issuer=$2) OR
 		(s.auth_method='local' AND u.issuer='local' AND c.revision=s.credential_revision))`, hash[:], h.current().issuer()).
-		Scan(&u.ID, &u.Username, &u.Email, &u.Groups, &u.ProtectedAdmin, &u.AuthMethod, &u.PasswordChangeRequired, &u.SessionCreated, &u.FullName, &u.GivenName, &u.FamilyName, &u.Institution, &u.Overrides)
+		Scan(&u.ID, &u.Username, &u.Email, &u.Groups, &u.ProtectedAdmin, &u.AuthMethod, &u.PasswordChangeRequired, &age, &u.FullName, &u.GivenName, &u.FamilyName, &u.Institution, &u.Overrides)
+	u.SessionCreated = time.Now().Add(-time.Duration(age * float64(time.Second)))
 	return u, err
 }
 

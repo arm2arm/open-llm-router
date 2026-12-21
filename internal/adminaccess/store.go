@@ -38,6 +38,8 @@ type Key struct {
 	PolicyVersion int64      `json:"policy_version"`
 	LastUsed      *time.Time `json:"last_used"`
 	LastIP        *string    `json:"last_ip"`
+	// OutsideGlobal lists networks the global allowlist does not cover; set by the portal inventory.
+	OutsideGlobal []string `json:"outside_global_networks,omitempty"`
 }
 type Create struct {
 	Label       string   `json:"label"`

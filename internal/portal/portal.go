@@ -81,7 +81,7 @@ func New(ctx context.Context, cfg *config.Config, pool *pgxpool.Pool, manager *l
 	h.mux.HandleFunc("GET /portal/callback", h.callback)
 	h.mux.HandleFunc("GET /portal/api/auth", h.authMethods)
 	h.mux.HandleFunc("GET /portal/api/auth/session", h.withSession(true, func(w http.ResponseWriter, r *http.Request, u user) {
-		respond(w, 200, map[string]any{"auth_method": u.AuthMethod, "must_change_password": u.PasswordChangeRequired})
+		respond(w, 200, map[string]any{"auth_method": u.AuthMethod, "must_change_password": u.PasswordChangeRequired, "recent_sign_in_seconds": int(recentSignIn(u).Seconds())})
 	}))
 	h.mux.HandleFunc("POST /portal/password", h.withSession(true, h.changePassword))
 	h.mux.HandleFunc("POST /portal/logout", h.withSession(true, h.signout))
