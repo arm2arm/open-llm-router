@@ -52,8 +52,14 @@ fields relevant to that operation rather than an exhaustive response schema.
   an older verification from establishing a usable session after a password change.
 - `GET /portal/login`: starts authorization code login with fresh state, nonce and PKCE S256.
   A ten-minute HttpOnly cookie binds the one-use server-side challenge to this browser.
-  At most 10,000 unfinished challenges exist at a time; beyond that the route answers 503
-  with `Retry-After: 60`. Without OIDC it redirects to `/portal/login/local`.
+  The two public start routes share 10,000 unfinished challenges across replicas,
+  including up to 256 per IPv4 address or IPv6 /64. Retrying with a valid login
+  cookie replaces the previous challenge in the same transaction. The per-source
+  limit returns 429 and the shared limit returns 503, both with `Retry-After: 60`.
+  Each process also admits at most 300 starts per source per minute, two concurrent
+  starts per source and eight total. A full worker budget returns 503 with
+  `Retry-After: 1`. Callbacks and local sign-in have independent paths.
+  Without OIDC the route redirects to `/portal/login/local`.
   Unavailable configured SSO returns 503 `oidc_unavailable` with `Retry-After: 10`.
 - `GET /portal/callback`: consumes the challenge, exchanges the code and validates the ID
   token's signature, issuer, audience, expiry and nonce. The user is upserted by `(issuer, sub)`;
@@ -787,7 +793,17 @@ endpoint save cannot overwrite a newer routing publication.
 `GET /portal/api/requests/events` retains the client connection beyond the normal
 10-second JSON request deadline. Its default 15-second heartbeat sends `: ping`
 and rechecks the session. Sign-out or expiry ends the stream at the next check;
-each session lookup remains bounded to 10 seconds. Other portal routes retain
+each session lookup remains bounded to 10 seconds. Each event, heartbeat or
+terminal frame has a five-second write and flush budget. A stalled transport
+therefore loses its subscription within one write budget once a write starts.
+When idle, a disconnect may first be noticed at the next heartbeat. Allow for
+one in-flight event, the heartbeat interval and the lookup when revoking a
+session. Shutdown releases the subscription before the best-effort end event.
+HTTP/1.1 timeouts can end the connection. The subscription is released on
+request cancellation even if TLS is still sending its close notification,
+which can take another five seconds. HTTP/2 deadlines apply to the stream.
+Disable response buffering and set a separate downstream timeout at the proxy:
+OLR can only measure writes to its immediate peer. Other portal routes retain
 their request deadline.
 
 Request-history lookup seeks each user's newest direct and forwarded records

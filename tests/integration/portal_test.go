@@ -35,8 +35,9 @@ type portalFixture struct {
 	routerActivity, portalActivity *activity.Broker
 }
 type portalBrowser struct {
-	f      *portalFixture
-	client *http.Client
+	f            *portalFixture
+	client       *http.Client
+	forwardedFor string
 }
 
 func startPortal(t *testing.T, options ...usageOptions) *portalFixture {
@@ -122,6 +123,9 @@ func (b *portalBrowser) call(t *testing.T, method, path, body, origin string) (*
 		t.Fatal(err)
 	}
 	req.Host = base.Host
+	if b.forwardedFor != "" {
+		req.Header.Set("X-Forwarded-For", b.forwardedFor)
+	}
 	if method != "GET" {
 		req.Header.Set("Content-Type", "application/json")
 		req.Header.Set("Origin", origin)

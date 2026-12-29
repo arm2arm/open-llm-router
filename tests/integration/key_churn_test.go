@@ -80,7 +80,10 @@ func TestDeniedAgentSourcesHavePerCredentialAuditBudget(t *testing.T) {
 		cfg.AdminAPI.Enabled = true
 		cfg.AdminAPI.TrustedProxyCIDRs = []string{"127.0.0.1/32"}
 	}})
-	owner := f.browser(t).login(t, "denied-agent-sources", []string{"admins"})
+	browser := f.browser(t)
+	// Loopback is configured as a trusted proxy, including during sign-in.
+	browser.forwardedFor = "192.0.2.10"
+	owner := browser.login(t, "denied-agent-sources", []string{"admins"})
 	key, secret, err := adminaccess.Issue(t.Context(), f.pool, owner, adminaccess.Create{Label: "restricted source", Permissions: []string{"service:read"}, Networks: []string{"10.0.0.0/8"}, Days: 1}, nil, 10, audit.Actor{Type: "portal_user", ID: owner})
 	if err != nil {
 		t.Fatal(err)

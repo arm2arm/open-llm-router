@@ -25,6 +25,7 @@ import (
 	"github.com/arm2arm/open-llm-router/internal/requesttrace"
 	"github.com/arm2arm/open-llm-router/internal/settings"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/prometheus/client_golang/prometheus"
 )
 
 const sessionCookie = "olr_session"
@@ -32,6 +33,9 @@ const loginCookie = "olr_login"
 const sessionLifetime = 8 * time.Hour
 
 type Handler struct {
+	loginSlots             chan struct{}
+	loginSources           agentLimiter
+	loginAdmissions        *prometheus.CounterVec
 	keyMutations           agentLimiter
 	agentLimits            agentLimiter
 	agentFailures          agentLimiter
@@ -70,6 +74,11 @@ func New(ctx context.Context, cfg *config.Config, pool *pgxpool.Pool, manager *l
 		return nil, err
 	}
 	h := &Handler{cfg: cfg, pool: pool, limits: manager, mux: http.NewServeMux(), passwordSlots: make(chan struct{}, 2), passwordAnonymousSlots: make(chan struct{}, 1), deviceLookupSlots: make(chan struct{}, 8), agentAuthSlots: make(chan struct{}, 8)}
+	h.loginSlots = make(chan struct{}, 8)
+	h.loginAdmissions = prometheus.NewCounterVec(prometheus.CounterOpts{
+		Name: "olr_portal_login_admissions_total",
+		Help: "Institutional sign-in initiations by admission outcome.",
+	}, []string{"outcome"})
 	h.registerAgent()
 	h.ssoState.Store(h.startSSO(cfg.OIDC, cfg.OIDCClientSecret, nil))
 	h.mux.HandleFunc("GET /portal/login", h.login)

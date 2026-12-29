@@ -13,6 +13,10 @@ The source of detailed evidence is the [remediation ledger](docs/AUDIT_REMEDIATI
   the Go standard library and HTTP/2 security fixes. Portal development
   dependencies include patched versions of cross-spawn and minimatch.
 
+- Institutional sign-in limits pending starts per source and across replicas.
+  Migration 0038 preserves existing login challenges. Check forwarding on
+  portal routes if you configured trusted administration proxies.
+
 - **Admin → Advanced routing** opens on a searchable route list. Create or edit one
   route at a time, review a saved draft and its effect on users, then activate
   it. Aliases, group access and revision history have dedicated views.

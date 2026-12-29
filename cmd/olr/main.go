@@ -259,6 +259,7 @@ func serve(args []string) error {
 		return err
 	}
 	defer portalHandler.Close()
+	portalHandler.RegisterMetrics(observability.Registry)
 	portalHandler.Traces = traces
 	portalHandler.Activity = live
 	portalHandler.Pools = forwarder.Pools
