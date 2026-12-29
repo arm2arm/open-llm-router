@@ -1,0 +1,53 @@
+name: Recheck released router packages
+on:
+  schedule:
+    - cron: '35 5 * * 2'
+  workflow_dispatch:
+permissions:
+  contents: read
+
+jobs:
+  rescan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Locate the latest supported release
+        id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          count=$(gh release list --exclude-drafts --exclude-pre-releases --limit 1 --json tagName --jq length)
+          if [[ "$count" == 0 ]]; then
+            echo "::notice::No published stable release to rescan"
+            exit 0
+          fi
+          version=$(gh release view --json tagName --jq .tagName)
+          [[ "$version" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          gh release download "$version" --pattern image.txt
+          image=$(cat image.txt)
+          [[ "$image" == "ghcr.io/${GITHUB_REPOSITORY,,}@sha256:"* ]]
+          sha=$(git rev-parse "refs/tags/$version^{commit}")
+          echo "commit=$sha" >> "$GITHUB_OUTPUT"
+      - name: Scan immutable release manifests
+        if: steps.release.outputs.commit != ''
+        env:
+          COMMIT: ${{ steps.release.outputs.commit }}
+        run: |
+          result=0
+          for arch in amd64 arm64; do
+            python3 deploy/release/scan_image.py --image "$(cat image.txt)" --arch "$arch" \
+              --commit "$COMMIT" || result=1
+          done
+          exit "$result"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always() && steps.release.outputs.commit != ''
+        with:
+          name: released-image-scans
+          path: image-reports/
+          if-no-files-found: error
+          retention-days: 90
