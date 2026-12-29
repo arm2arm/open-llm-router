@@ -219,6 +219,33 @@ class HelmChart(unittest.TestCase):
         replica = config["models"]["chat-model"]["pool"][0]
         self.assertEqual(replica, {"url": f"http://{NAME}-demo:8000", "weight": 2, "max_inflight": 3})
 
+    def test_api_ingress_shares_router_settings_and_overrides_only_api(self):
+        values = yaml.safe_load((CHART / "examples/traefik.values.yaml").read_text())
+        shared = {"example.org/shared": "true", "example.org/timeout": "30"}
+        values["ingress"]["annotations"] = shared
+        self.assertNotIn(("Ingress", NAME + "-api"), self.render(values))
+        values["apiIngress"] = {"enabled": True, "annotations": {"example.org/timeout": "300"}}
+        rendered = self.render(values)
+        router = rendered["Ingress", NAME]
+        api = rendered["Ingress", NAME + "-api"]
+        self.assertEqual(router["metadata"]["annotations"], shared)
+        self.assertEqual(api["metadata"]["annotations"], {**shared, "example.org/timeout": "300"})
+        self.assertNotIn("example.org/shared", rendered["Ingress", NAME + "-keycloak"]["metadata"].get("annotations", {}))
+        path = router["spec"]["rules"][0]["http"]["paths"][0]
+        self.assertEqual(path["path"], "/")
+        path["path"] = "/v1"
+        self.assertEqual(api["spec"], router["spec"])
+        values["ingress"]["tlsSecretName"] = ""
+        del values["apiIngress"]["annotations"]
+        api = self.render(values)["Ingress", NAME + "-api"]
+        self.assertNotIn("tls", api["spec"])
+        self.assertEqual(api["metadata"]["annotations"], shared)
+        invalid = self.invoke("template", "trial", CHART, "--set", "apiIngress.enabled=true")
+        self.assertNotEqual(invalid.returncode, 0)
+        self.assertIn("requires ingress.enabled", invalid.stderr)
+        invalid = self.invoke("template", "trial", CHART, "--set", "apiIngress.annotations.timeout=30")
+        self.assertNotEqual(invalid.returncode, 0)
+
     def test_traefik_keycloak_ingress_and_controller_peers(self):
         values = yaml.safe_load((CHART / "examples/traefik.values.yaml").read_text())
         rendered = self.render(values)

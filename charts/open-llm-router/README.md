@@ -80,6 +80,7 @@ services and HTTPS ingress.
 | `replicaCount` | `1` | Enforced single router process, with `Recreate` rollouts |
 | `service.type`, `port`, `annotations` | `ClusterIP`, `80`, `{}` | Router Service exposure |
 | `ingress.enabled`, `className`, `host`, `tlsSecretName`, `annotations` | Disabled | Existing controller and TLS Secret |
+| `apiIngress.enabled`, `annotations` | Disabled | Separate `/v1` route with shared router annotations and API overrides |
 | `keycloak.ingress.enabled`, `className`, `host`, `tlsSecretName`, `annotations` | Disabled | Separate route for bundled SSO; `keycloak.baseURL` must match its public origin |
 | `resources` | 500m/256Mi request, 1Gi memory limit | Router resources |
 | `postgresql.resources`, `keycloak.resources`, `demoBackend.resources` | See values | Per-component resources |
@@ -149,6 +150,25 @@ controller peers. Port-forwarding does not require an ingress controller.
 and RKE2/Rancher peers, TLS origins, and separate router and bundled Keycloak ingresses.
 Remove the peer you do not use and check your installation's labels. Both controller
 peers can access Keycloak's HTTP service; monitoring peers cannot access Keycloak.
+
+By default the router's `/` prefix covers the portal and `/v1`. When your
+controller supports separate paths on the same host, you can give API traffic
+different settings. For example, add this to the Traefik example:
+
+```yaml
+apiIngress:
+  enabled: true
+  annotations:
+    traefik.ingress.kubernetes.io/router.priority: "100"
+```
+
+The API Ingress uses the same class, host, TLS and Service as `ingress`.
+It inherits `ingress.annotations`, with matching keys overridden by
+`apiIngress.annotations`. Check shared annotations for controller-specific
+side effects such as certificate issuance or path rewrites. Helm cannot change
+annotations on a separately deployed Ingress. If your deployment already
+creates a `/v1` rule, migrate it and stop applying that manifest before enabling
+this option. Verify streaming and authentication on both routes.
 
 To expose bundled SSO, enable `keycloak.ingress`, set its class/host/TLS Secret and
 set `keycloak.baseURL` to the same browser-visible origin, e.g. `https://login.example.org`.
