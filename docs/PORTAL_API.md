@@ -787,7 +787,15 @@ endpoint save cannot overwrite a newer routing publication.
 `GET /portal/api/requests/events` retains the client connection beyond the normal
 10-second JSON request deadline. Its default 15-second heartbeat sends `: ping`
 and rechecks the session. Sign-out or expiry ends the stream at the next check;
-each session lookup remains bounded to 10 seconds. Other portal routes retain
+each session lookup remains bounded to 10 seconds. Each event, heartbeat or
+terminal frame has a five-second write and flush budget. A stalled transport
+therefore loses its subscription within one write budget once a write starts.
+When idle, a disconnect may first be noticed at the next heartbeat. Allow for
+one in-flight event, the heartbeat interval and the lookup when revoking a
+session. Shutdown releases the subscription before the best-effort end event.
+HTTP/1.1 timeouts can end the connection. HTTP/2 deadlines apply to the stream.
+Disable response buffering and set a separate downstream timeout at the proxy:
+OLR can only measure writes to its immediate peer. Other portal routes retain
 their request deadline.
 
 Request-history lookup seeks each user's newest direct and forwarded records

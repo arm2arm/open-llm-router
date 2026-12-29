@@ -220,7 +220,12 @@ func (r *recorder) Write(p []byte) (int, error) {
 // Flush and Unwrap keep streaming working through the recorder: Flush for
 // code that asks for an http.Flusher, Unwrap for http.ResponseController.
 func (r *recorder) Flush() {
-	_ = http.NewResponseController(r.ResponseWriter).Flush()
+	_ = r.FlushError()
+}
+
+// FlushError lets ResponseController observe failures through the recorder.
+func (r *recorder) FlushError() error {
+	return http.NewResponseController(r.ResponseWriter).Flush()
 }
 
 func (r *recorder) Unwrap() http.ResponseWriter {
