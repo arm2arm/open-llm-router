@@ -52,8 +52,14 @@ fields relevant to that operation rather than an exhaustive response schema.
   an older verification from establishing a usable session after a password change.
 - `GET /portal/login`: starts authorization code login with fresh state, nonce and PKCE S256.
   A ten-minute HttpOnly cookie binds the one-use server-side challenge to this browser.
-  At most 10,000 unfinished challenges exist at a time; beyond that the route answers 503
-  with `Retry-After: 60`. Without OIDC it redirects to `/portal/login/local`.
+  The two public start routes share 10,000 unfinished challenges across replicas,
+  including up to 256 per IPv4 address or IPv6 /64. Retrying with a valid login
+  cookie replaces the previous challenge in the same transaction. The per-source
+  limit returns 429 and the shared limit returns 503, both with `Retry-After: 60`.
+  Each process also admits at most 300 starts per source per minute, two concurrent
+  starts per source and eight total. A full worker budget returns 503 with
+  `Retry-After: 1`. Callbacks and local sign-in have independent paths.
+  Without OIDC the route redirects to `/portal/login/local`.
   Unavailable configured SSO returns 503 `oidc_unavailable` with `Retry-After: 10`.
 - `GET /portal/callback`: consumes the challenge, exchanges the code and validates the ID
   token's signature, issuer, audience, expiry and nonce. The user is upserted by `(issuer, sub)`;

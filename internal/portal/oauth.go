@@ -1,6 +1,7 @@
 package portal
 
 import (
+	"context"
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/json"
@@ -12,17 +13,37 @@ import (
 	"strings"
 	"time"
 
+	"github.com/arm2arm/open-llm-router/internal/adminaccess"
 	"github.com/arm2arm/open-llm-router/internal/auth"
 	"github.com/arm2arm/open-llm-router/internal/config"
 	"github.com/coreos/go-oidc/v3/oidc"
 	"github.com/jackc/pgx/v5"
+	"github.com/prometheus/client_golang/prometheus"
 	"golang.org/x/oauth2"
 )
 
 // MaxPendingLogins caps unfinished login attempts; each expires after ten minutes.
 var MaxPendingLogins = 10000
 
+const maxPendingPerSource = 256
+
 var errTooManyLogins = errors.New("too many pending logins")
+var errLoginSourceFull = errors.New("login source busy")
+
+// RegisterMetrics exports only fixed outcomes, never addresses or user identifiers.
+func (h *Handler) RegisterMetrics(reg prometheus.Registerer) {
+	reg.MustRegister(h.loginAdmissions)
+}
+
+func (h *Handler) rejectLogin(w http.ResponseWriter, outcome, retry string, status int) {
+	h.loginAdmissions.WithLabelValues(outcome).Inc()
+	w.Header().Set("Retry-After", retry)
+	if status == http.StatusTooManyRequests {
+		fail(w, status, "rate_limit_error", "too many sign-in requests; try again shortly")
+		return
+	}
+	fail(w, status, "overloaded_error", "too many logins in progress; try again shortly")
+}
 
 func safeReturnTo(raw string) string {
 	parsed, err := url.Parse(raw)
@@ -93,36 +114,81 @@ func (h *Handler) startLogin(w http.ResponseWriter, r *http.Request, sso *ssoPro
 		http.Redirect(w, r, loginDestination(h.cfg.Portal.BaseURL+"/portal/login", r), http.StatusSeeOther)
 		return
 	}
+	ip, err := adminaccess.ClientIP(r, h.cfg.AdminAPI.TrustedProxyCIDRs)
+	if err != nil {
+		h.loginAdmissions.WithLabelValues("invalid_peer").Inc()
+		fail(w, 400, "invalid_request_error", "invalid sign-in proxy configuration")
+		return
+	}
+	// Share a bucket across IPv6 privacy addresses in the same subnet.
+	source := ip.String()
+	if ip.Is6() {
+		prefix, _ := ip.Prefix(64)
+		source = prefix.String()
+	}
+	release, ok := h.loginSources.acquire(source, 300, 2)
+	if !ok {
+		h.rejectLogin(w, "source_busy", "60", http.StatusTooManyRequests)
+		return
+	}
+	defer release()
+	select {
+	case h.loginSlots <- struct{}{}:
+		defer func() { <-h.loginSlots }()
+	default:
+		h.rejectLogin(w, "busy", "1", http.StatusServiceUnavailable)
+		return
+	}
+	bucket := sha256.Sum256([]byte(source))
+	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
+	defer cancel()
 	state, nonce, browser, verifier := randomToken(), randomToken(), randomToken(), oauth2.GenerateVerifier()
 	idHash, stateHash := sha256.Sum256([]byte(browser)), sha256.Sum256([]byte(state))
-	err = pgx.BeginFunc(r.Context(), h.pool, func(tx pgx.Tx) error {
-		if _, err := tx.Exec(r.Context(), `DELETE FROM portal_login_attempts WHERE expires<=clock_timestamp()`); err != nil {
+	err = pgx.BeginFunc(ctx, h.pool, func(tx pgx.Tx) error {
+		// Serialize only the short reservation, across every replica. Callbacks
+		// and local recovery never wait on this advisory lock.
+		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(1330398547, hashtext('portal-login-start'))`); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `DELETE FROM portal_login_attempts WHERE expires<=statement_timestamp()`); err != nil {
 			return err
 		}
 		if old, ok := cookieHash(r, loginCookie); ok {
-			if _, err := tx.Exec(r.Context(), `DELETE FROM portal_login_attempts WHERE id_hash=$1`, old[:]); err != nil {
+			if _, err := tx.Exec(ctx, `DELETE FROM portal_login_attempts WHERE id_hash=$1 AND test_revision IS NULL`, old[:]); err != nil {
 				return err
 			}
 		}
-		// The login route is public: bound the rows it can create. The count
-		// is not serialized across concurrent logins, so the cap is approximate.
-		result, err := tx.Exec(r.Context(), `INSERT INTO portal_login_attempts(id_hash,state_hash,nonce,verifier,expires,return_to)
-   SELECT $1,$2,$3,$4,clock_timestamp()+interval '10 minutes',$6
-   WHERE (SELECT count(*) FROM portal_login_attempts) < $5`, idHash[:], stateHash[:], nonce, verifier, MaxPendingLogins, safeReturnTo(r.URL.Query().Get("next")))
-		if err == nil && result.RowsAffected() == 0 {
+		var total, local int
+		if err := tx.QueryRow(ctx, `SELECT count(*), count(*) FILTER (WHERE source_bucket=$1)
+			FROM portal_login_attempts WHERE test_revision IS NULL`, bucket[:]).Scan(&total, &local); err != nil {
+			return err
+		}
+		if local >= maxPendingPerSource {
+			return errLoginSourceFull
+		}
+		if total >= MaxPendingLogins {
 			return errTooManyLogins
 		}
+		_, err := tx.Exec(ctx, `INSERT INTO portal_login_attempts(id_hash,state_hash,nonce,verifier,expires,return_to,source_bucket)
+			VALUES ($1,$2,$3,$4,clock_timestamp()+interval '10 minutes',$5,$6)`, idHash[:], stateHash[:], nonce, verifier, safeReturnTo(r.URL.Query().Get("next")), bucket[:])
 		return err
 	})
-	if errors.Is(err, errTooManyLogins) {
-		w.Header().Set("Retry-After", "60")
-		fail(w, 503, "overloaded_error", "too many logins in progress; try again shortly")
+	switch {
+	case errors.Is(err, errLoginSourceFull):
+		h.rejectLogin(w, "source_full", "60", http.StatusTooManyRequests)
 		return
-	}
-	if err != nil {
+	case errors.Is(err, errTooManyLogins):
+		h.rejectLogin(w, "full", "60", http.StatusServiceUnavailable)
+		return
+	case errors.Is(err, context.DeadlineExceeded):
+		h.rejectLogin(w, "busy", "1", http.StatusServiceUnavailable)
+		return
+	case err != nil:
+		h.loginAdmissions.WithLabelValues("error").Inc()
 		unavailable(w)
 		return
 	}
+	h.loginAdmissions.WithLabelValues("accepted").Inc()
 	h.cookie(w, loginCookie, browser, 10*time.Minute)
 	http.Redirect(w, r, sso.oauth.AuthCodeURL(state, oauth2.S256ChallengeOption(verifier), oidc.Nonce(nonce)), http.StatusSeeOther)
 }

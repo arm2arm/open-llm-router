@@ -54,10 +54,11 @@ closed. Tests: `TestSlowRequestBodyTimesOutButLongResponsesStream`,
 Every `GET /portal/login` stores a one-use login challenge for ten minutes. The route is
 unauthenticated, so a loop could insert rows without bound.
 
-Fix: at most `portal.MaxPendingLogins` (10,000) unexpired challenges exist; further logins get
-503 with `Retry-After: 60` until challenges expire or complete. A flood can delay logins for
-up to ten minutes but can no longer exhaust storage; rate limiting per client address belongs
-in the TLS reverse proxy (runbook). Test: `TestPortalPendingLoginsAreCapped`.
+Public challenges use a shared transaction lock with per-source and global
+ceilings. Local concurrency and rate budgets bound pending database work.
+Shared NAT users still compete for one source budget. Keep edge rate limits
+and check forwarding as described in the runbook. Tests include
+`TestPortalPendingLoginsAreCapped` and `TestPortalAdmissionAcrossInstances`.
 
 ### 4. Backend `Set-Cookie` reached the router origin (low)
 

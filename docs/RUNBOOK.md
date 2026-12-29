@@ -1291,3 +1291,25 @@ group policies are ignored; the startup log and Admin conflict list name each
 differing `groups.<name>`. Omitting `groups` in a CLI draft retains the committed
 active policies, even when the running process has not applied them yet. Legacy
 revisions without groups continue to use deployment policies.
+
+### Institutional sign-in admission
+
+Both public login start paths use the socket peer by default. When you set
+`admin_api.trusted_proxy_cidrs`, ensure those exact proxies also replace
+client-supplied forwarding headers on `/portal/login` and
+`/portal/sign-in/keycloak` and send one valid `X-Forwarded-For` chain.
+OLR walks from the right to the first untrusted address. A malformed or
+missing chain from a trusted peer returns 400. Never trust arbitrary clients
+or expand the administration trust list just to adjust login traffic.
+
+IPv4 addresses and IPv6 /64 networks each share a pending-login budget.
+Behind a shared NAT or unconfigured ingress, users can share that budget.
+Rate-limit starts at the trusted edge, preserve callbacks and local recovery,
+and monitor `olr_portal_login_admissions_total` by `outcome`. Check forwarding
+on `invalid_peer`, local pressure on `busy` or `source_busy`, and unfinished
+challenges on `full` or `source_full`. Allow retries with the original cookie.
+Process-local rate buckets are capped at 4,096. Migration 0038 stores a
+pseudonymous source hash on each new public challenge. Treat these hashes as
+sensitive. Expired challenges are removed on subsequent starts. Admission
+limits do not protect the identity provider itself or guarantee availability
+against distributed traffic. See [the API limits](PORTAL_API.md).
