@@ -16,8 +16,8 @@ annotated tag and a GitHub release containing `image.txt` and `sbom.spdx.json`.
 The workflow publishes `linux/amd64` and `linux/arm64` together. `image.txt` records
 the OCI index digest; both verification wrappers accept that immutable digest.
 Build stages run npm and Go on the builder's native platform and cross-compile the
-target binary, so building ARM64 on an AMD64 runner needs no QEMU. CI builds and
-inspects that non-native image, including the ELF architecture, labels and notices.
+target binary. QEMU runs the package refresh on the non-native platform. CI builds
+and inspects both images, including the ELF architecture, labels and notices.
 Older published versions may contain only AMD64; inspect their manifest before use.
 
 `olr version` prints the release version, commit and Go version without connecting
@@ -200,3 +200,69 @@ References: [GitHub attestations](https://docs.github.com/en/actions/how-tos/sec
 [Cosign verification](https://docs.sigstore.dev/cosign/verifying/verify/),
 [GitHub CLI verification policy](https://cli.github.com/manual/gh_attestation_verify),
 [Gitsign verification](https://github.com/sigstore/gitsign#verification).
+
+## Final image scans and package refresh
+
+CI inspects the final OCI archive for each architecture. Signed release scans
+both Linux manifests of the pushed index **before signing**. A failed gate leaves
+an unsigned registry version. Investigate it and choose a new version. Never
+promote that tag. The GitHub registry scan assumes public pull access. A private
+registry requires a dedicated read-only Docker config file via `--auth`.
+
+The pinned [Grype scanner](https://oss.anchore.com/docs/reference/grype/configuration/)
+checks Debian packages and application dependencies it can identify, including
+Go modules embedded in the binary. It does not evaluate browser code after
+bundling. Keep the Go and npm checks. The JSON reports record the source SHA,
+platform manifest digest, index reference when available, scanner pin, database
+build time, decisions and matches. CI retains artifacts for 30 days, release and
+weekly rechecks for 90 days. The scheduled job follows the latest stable release
+and reports when none exists. Operators must also schedule the same check for
+every other deployed digest, including locally built images.
+
+- Review High and Critical findings before promotion. Fixable findings and
+  unknown fix states fail the gate. Findings marked `not-fixed` or `wont-fix`
+  remain in `needs_review`. Assess exposure, mitigation and upstream status
+  and record the disposition in the release review. A passing job can still
+  contain unresolved findings.
+- Scanner failures, invalid evidence and databases over 72 hours old fail.
+  Restore database or registry access and repeat the scan.
+- Require maintainer review for each entry in `deploy/release/scanner.json`
+  under `exceptions`. Specify the exact platform `digest`, finding `id`,
+  `package`, `version`, responsible `owner`, mitigation and rationale in
+  `reason`, and ISO 8601 UTC `issued` and `expires` timestamps at most 30 days
+  apart. Expired entries fail the check. Remove them or review anew.
+
+Review both architectures of the Debian base when updating its pinned index
+digest. [Docker caches RUN instructions](https://docs.docker.com/build/cache/invalidation/).
+Force the runtime stage to update package lists and upgrade installed packages
+even when the base digest stays unchanged. From a clean source checkout run
+
+```sh
+set -eu
+sha=$(git rev-parse HEAD)
+for arch in amd64 arm64; do
+  docker buildx build --platform "linux/$arch" --target olr --no-cache-filter olr \
+    --build-arg COMMIT="$sha" --output "type=oci,dest=/tmp/olr-$arch.tar" .
+  python3 deploy/release/scan_image.py --archive "/tmp/olr-$arch.tar" \
+    --arch "$arch" --commit "$sha"
+done
+```
+
+Check that the apt step ran, inspect its upgrade list and compare the affected
+package versions and findings with the previous report. Rebuild, sign and deploy
+a new digest for fixes. Keep the non-root runtime, Bash and curl diagnostics.
+
+### GitLab and external builds
+
+Include [the GitLab job template](../deploy/release/gitlab-image-scan.yml) from
+a reviewed revision. Extend `.olr-image-scan` in a job that needs the build
+artifacts and make deployment depend on its success. Use a runner with Python
+3.9+, Docker and the reviewed OLR checkout in `OLR_ROOT`. Set `OLR_SOURCE_COMMIT`
+to the full OLR commit passed as the COMMIT build argument. Pass the registry
+repository without a tag in `OLR_IMAGE_REPOSITORY` and the index digest from
+`containerimage.digest` in Buildx's `--metadata-file` in `OLR_IMAGE_DIGEST`.
+Use a protected file variable `OLR_REGISTRY_CONFIG` for private pull access.
+The Docker daemon must be able to mount that file. Schedule the job with the
+deployed commit and digest, independently of new builds. For a single-platform
+deployment call the script once with the deployed architecture. Merely including
+the hidden job does not activate the gate.

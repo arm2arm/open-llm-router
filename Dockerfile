@@ -53,6 +53,7 @@ ENTRYPOINT ["/usr/local/bin/mock-llm"]
 # Include Bash and curl for diagnostics from the running router container.
 FROM debian:trixie-slim@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979 AS olr
 RUN apt-get update \
+ && DEBIAN_FRONTEND=noninteractive apt-get upgrade -y --no-install-recommends \
  && apt-get install -y --no-install-recommends bash ca-certificates curl passwd \
  && groupadd --gid 65532 nonroot \
  && useradd --uid 65532 --gid nonroot --no-log-init --create-home --shell /bin/bash nonroot \

@@ -1,6 +1,6 @@
 # Tools run at pinned versions without becoming dependencies of the module.
 STATICCHECK := go run honnef.co/go/tools/cmd/staticcheck@v0.8.2
-GOVULNCHECK := go run golang.org/x/vuln/cmd/govulncheck@v1.9.0
+GOVULNCHECK := go run golang.org/x/vuln/cmd/govulncheck@v1.11.0
 COMPOSE     := docker compose $(if $(wildcard .env),--env-file .env)
 SDK_RUN     ?= uv run
 

@@ -1702,7 +1702,7 @@ async function externalKeycloak(base: string, directory: string) {
     'KC_HOSTNAME_BACKCHANNEL_DYNAMIC=true',
     '-v',
     `${realmFile}:/opt/keycloak/data/import/acceptance.json:ro`,
-    'quay.io/keycloak/keycloak:26.8.2',
+    'quay.io/keycloak/keycloak:26.8.4',
     'start-dev',
     '--import-realm',
   ])

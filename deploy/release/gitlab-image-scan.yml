@@ -1,0 +1,26 @@
+# Extend this job after the image build and before deployment.
+# Use an isolated runner with Python 3.9+ and Docker, with the OLR checkout at OLR_ROOT.
+.olr-image-scan:
+  allow_failure: false
+  variables:
+    OLR_ROOT: "."
+  script:
+    - |
+      set -eu
+      : "${OLR_SOURCE_COMMIT:?}" "${OLR_IMAGE_REPOSITORY:?}" "${OLR_IMAGE_DIGEST:?}"
+      set --
+      if [ -n "${OLR_REGISTRY_CONFIG:-}" ]; then
+        set -- --auth "$OLR_REGISTRY_CONFIG"
+      fi
+      result=0
+      for arch in amd64 arm64; do
+        python3 "$OLR_ROOT/deploy/release/scan_image.py" \
+          --image "$OLR_IMAGE_REPOSITORY@$OLR_IMAGE_DIGEST" \
+          --commit "$OLR_SOURCE_COMMIT" --arch "$arch" \
+          --out "$CI_PROJECT_DIR/image-reports" "$@" || result=1
+      done
+      exit "$result"
+  artifacts:
+    when: always
+    paths: [image-reports/]
+    expire_in: 90 days

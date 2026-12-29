@@ -1,6 +1,14 @@
 {{- if and (dig "security" "require_tls" false .Values.config) (or .Values.postgresql.enabled .Values.keycloak.enabled .Values.demoBackend.enabled (not .Values.networkPolicy.enabled)) }}
 {{- fail "production TLS requires external TLS services and networkPolicy.enabled=true; bundled services are disposable demos only" }}
 {{- end }}
+{{- if .Values.secrets.oidcSyncSecretName }}
+{{- if .Values.keycloak.enabled }}
+{{- fail "secrets.oidcSyncSecretName requires external Keycloak (keycloak.enabled=false)" }}
+{{- end }}
+{{- if or (hasKey .Values.env "OIDC_SYNC_CLIENT_SECRET") (hasKey .Values.secrets.env "OIDC_SYNC_CLIENT_SECRET") }}
+{{- fail "use only secrets.oidcSyncSecretName to supply OIDC_SYNC_CLIENT_SECRET" }}
+{{- end }}
+{{- end }}
 {{- range $name, $_ := .Values.env }}
 {{- if or (eq $name "OLR_CONFIG") (eq $name "PORTAL_BASE_URL") (eq $name "PORTAL_COOKIE_SECURE") (eq $name "OLR_DEMO_BACKEND_URL") (eq $name "OLR_DATABASE_URL") (and $.Values.keycloak.enabled (hasPrefix "OIDC_" $name)) }}
 {{- fail (printf "env.%s is managed by the chart; use the dedicated chart values instead" $name) }}
@@ -100,6 +108,13 @@ spec:
               value: groups
             - name: OIDC_USERNAME_CLAIM
               value: preferred_username
+            {{- end }}
+            {{- if .Values.secrets.oidcSyncSecretName }}
+            - name: OIDC_SYNC_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.secrets.oidcSyncSecretName | quote }}
+                  key: OIDC_SYNC_CLIENT_SECRET
             {{- end }}
             {{- range $name, $value := .Values.env }}
             - name: {{ $name }}

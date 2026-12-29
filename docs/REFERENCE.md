@@ -189,7 +189,7 @@ same outbound policy as health checks, and is limited to 1 MiB.
 ## Keycloak and portal login
 
 Open [the portal](http://localhost:8080/portal/) after `make up`. Compose pins
-Keycloak **26.8.2** and imports `deploy/keycloak/olr-dev-realm.json` on an empty data volume.
+Keycloak **26.8.4** and imports `deploy/keycloak/olr-dev-realm.json` on an empty data volume.
 The confidential `olr-portal` client requires authorization code flow with PKCE S256;
 implicit/password grants and service accounts are disabled. Groups appear as names in the
 ID token. The import creates these public, development-only credentials:
