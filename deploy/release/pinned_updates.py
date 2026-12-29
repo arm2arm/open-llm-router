@@ -15,6 +15,7 @@ import subprocess
 TITLE = "[Maintenance] Review pinned image and tool updates"
 MARKER = "<!-- olr-pinned-updates:"
 IMAGES = {
+    "anchore/grype": "anchore/grype",
     "postgres": "postgres/postgres",
     "quay.io/keycloak/keycloak": "keycloak/keycloak",
     "prom/prometheus": "prometheus/prometheus",
@@ -46,6 +47,9 @@ def api(endpoint, method="GET", payload=None):
 
 def inventory(root):
     files = [root / "Dockerfile", root / "Makefile"]
+    scanner = root / "deploy/release/scanner.json"
+    if scanner.exists():
+        files.append(scanner)
     for directory in ["deploy", "charts", ".github/workflows"]:
         files += sorted(p for p in (root / directory).rglob("*") if p.suffix in {".yml", ".yaml"})
     images, tools = {}, {}
