@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 # Base images are pinned by digest; Dependabot (.github/dependabot.yml) proposes updates.
 
-FROM --platform=$BUILDPLATFORM node:26.15.0-bookworm-slim@sha256:4a5807762790d6e489c993634938788d597859e636be4c5219f4f3690119ba2f AS portal-build
+FROM --platform=$BUILDPLATFORM node:26.15.1-bookworm-slim@sha256:91800df00693b328158b9ed5ed77eb28d63afdba500fed37789eed57dc17e214 AS portal-build
 WORKDIR /src/web
 COPY web/package*.json ./
 COPY web/scripts/ scripts/
@@ -11,7 +11,7 @@ RUN npm run build
 RUN node scripts/licenses.mjs /out/portal-notices.txt
 
 # The Go version is pinned here and in go.mod; change both together.
-FROM --platform=$BUILDPLATFORM golang:1.27.5@sha256:69a66737734b5ce5a8fd0d5f4a6f2cfa052d4c5771d9617947b0603680551deb AS build
+FROM --platform=$BUILDPLATFORM golang:1.27.5@sha256:3e9fdd830830e9c6005d172aefd8a14aa1fd193c9975c6cb244b7810173f6d1a AS build
 ARG TARGETOS
 ARG TARGETARCH
 ARG VERSION=dev
@@ -51,7 +51,7 @@ USER nonroot:nonroot
 ENTRYPOINT ["/usr/local/bin/mock-llm"]
 
 # Include Bash and curl for diagnostics from the running router container.
-FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0 AS olr
+FROM debian:trixie-slim@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979 AS olr
 RUN apt-get update \
  && apt-get install -y --no-install-recommends bash ca-certificates curl passwd \
  && groupadd --gid 65532 nonroot \
