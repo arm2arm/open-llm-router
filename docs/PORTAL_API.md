@@ -799,7 +799,9 @@ therefore loses its subscription within one write budget once a write starts.
 When idle, a disconnect may first be noticed at the next heartbeat. Allow for
 one in-flight event, the heartbeat interval and the lookup when revoking a
 session. Shutdown releases the subscription before the best-effort end event.
-HTTP/1.1 timeouts can end the connection. HTTP/2 deadlines apply to the stream.
+HTTP/1.1 timeouts can end the connection. The subscription is released on
+request cancellation even if TLS is still sending its close notification,
+which can take another five seconds. HTTP/2 deadlines apply to the stream.
 Disable response buffering and set a separate downstream timeout at the proxy:
 OLR can only measure writes to its immediate peer. Other portal routes retain
 their request deadline.

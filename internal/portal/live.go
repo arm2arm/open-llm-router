@@ -1,6 +1,7 @@
 package portal
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"time"
@@ -30,6 +31,11 @@ func (h *Handler) requestEvents(w http.ResponseWriter, r *http.Request, u user) 
 }
 
 func (h *Handler) streamEvents(w http.ResponseWriter, r *http.Request, sub *activity.Subscription, timeout time.Duration) {
+	// net/http cancels the request on write failure, but a TLS close
+	// notification can still block Write. Free the slot during that wait.
+	// Unsubscribe is idempotent and safe to call concurrently.
+	stop := context.AfterFunc(r.Context(), func() { h.Activity.Unsubscribe(sub) })
+	defer stop()
 	defer h.Activity.Unsubscribe(sub)
 	rc := http.NewResponseController(w)
 	w.Header().Set("Content-Type", "text/event-stream")
