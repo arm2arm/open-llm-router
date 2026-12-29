@@ -5,6 +5,10 @@
 These notes describe changes on `main`; they do not announce a published release.
 The source of detailed evidence is the [remediation ledger](docs/AUDIT_REMEDIATION.md).
 
+- Helm can optionally manage a separate `/v1` Ingress with `apiIngress.enabled`.
+  It inherits router annotations and accepts API-specific overrides. Migrate
+  any external `/v1` Ingress before enabling it.
+
 - Builds now require Go 1.27.5. Rebuild and redeploy the router to pick up
   the Go standard library and HTTP/2 security fixes. Portal development
   dependencies include patched versions of cross-spawn and minimatch.

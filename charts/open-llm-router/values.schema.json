@@ -230,6 +230,14 @@
         }
       }
     },
+    "apiIngress": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {"type": "boolean"},
+        "annotations": {"$ref": "#/properties/ingress/properties/annotations"}
+      }
+    },
     "resources": {
       "type": "object"
     },

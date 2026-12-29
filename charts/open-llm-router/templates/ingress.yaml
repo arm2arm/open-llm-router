@@ -1,35 +1,47 @@
+{{- $api := .Values.apiIngress | default dict }}
+{{- if and $api.enabled (not .Values.ingress.enabled) }}
+{{- fail "apiIngress.enabled requires ingress.enabled" }}
+{{- end }}
 {{- if .Values.ingress.enabled }}
 {{- $origin := urlParse .Values.portal.baseURL }}
 {{- if or (ne (regexReplaceAll ":[0-9]+$" (get $origin "host") "") .Values.ingress.host) (and .Values.ingress.tlsSecretName (ne (get $origin "scheme") "https")) }}
 {{- fail "portal.baseURL must match ingress.host and use https when ingress.tlsSecretName is set" }}
 {{- end }}
+{{- $routes := list (dict "name" (include "olr.fullname" .) "path" "/" "annotations" .Values.ingress.annotations) }}
+{{- if $api.enabled }}
+{{- $annotations := mergeOverwrite (deepCopy (.Values.ingress.annotations | default dict)) ($api.annotations | default dict) }}
+{{- $routes = append $routes (dict "name" (include "olr.componentName" (dict "root" . "component" "api")) "path" "/v1" "annotations" $annotations) }}
+{{- end }}
+{{- range $route := $routes }}
+---
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
-  name: {{ include "olr.fullname" . }}
-  namespace: {{ .Release.Namespace }}
+  name: {{ $route.name }}
+  namespace: {{ $.Release.Namespace }}
   labels:
-    {{- include "olr.labels" . | nindent 4 }}
-  {{- with .Values.ingress.annotations }}
+    {{- include "olr.labels" $ | nindent 4 }}
+  {{- with $route.annotations }}
   annotations:
     {{- toYaml . | nindent 4 }}
   {{- end }}
 spec:
-  ingressClassName: {{ required "ingress.className is required when ingress is enabled" .Values.ingress.className | quote }}
-  {{- with .Values.ingress.tlsSecretName }}
+  ingressClassName: {{ required "ingress.className is required when ingress is enabled" $.Values.ingress.className | quote }}
+  {{- with $.Values.ingress.tlsSecretName }}
   tls:
     - hosts: [{{ $.Values.ingress.host | quote }}]
       secretName: {{ . | quote }}
   {{- end }}
   rules:
-    - host: {{ required "ingress.host is required when ingress is enabled" .Values.ingress.host | quote }}
+    - host: {{ required "ingress.host is required when ingress is enabled" $.Values.ingress.host | quote }}
       http:
         paths:
-          - path: /
+          - path: {{ $route.path }}
             pathType: Prefix
             backend:
               service:
-                name: {{ include "olr.fullname" . }}
+                name: {{ include "olr.fullname" $ }}
                 port:
                   name: http
+{{- end }}
 {{- end }}

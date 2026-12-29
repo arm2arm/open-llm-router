@@ -158,6 +158,12 @@ ingress:
   annotations: {}
   tlsSecretName: ""
 
+# Optional /v1 route on the router host. Shared ingress annotations are
+# inherited, with these values taking precedence for the API only.
+apiIngress:
+  enabled: false
+  annotations: {}
+
 resources:
   requests:
     cpu: 500m
