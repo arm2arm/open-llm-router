@@ -266,6 +266,11 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "oidcSyncSecretName": {
+          "type": "string",
+          "maxLength": 253,
+          "pattern": "^$|^[a-z0-9]([-a-z0-9]*[a-z0-9])?([.][a-z0-9]([-a-z0-9]*[a-z0-9])?)*$"
+        },
         "bootstrapAdminPassword": {
           "type": "string",
           "anyOf": [

@@ -57,6 +57,7 @@ services and HTTPS ingress.
 | `image.repository`, `image.tag`, `image.digest` | `olr-router`, `local`, empty | Router image; digest overrides tag |
 | `image.pullPolicy`, `imagePullSecrets` | `IfNotPresent`, `[]` | Image policy and pull Secrets; pull Secrets apply to all workloads |
 | `existingSecret` | Empty | Empty creates credentials; otherwise reference an existing same-namespace Secret |
+| `secrets.oidcSyncSecretName` | Empty | Optional separate Secret for external Keycloak group sync |
 | `secrets.bootstrapAdminPassword` | Generated | Initial local `admin` password, at least 15 characters |
 | `secrets.env` | `{}` | Additional secret environment values, such as backend API tokens |
 | `postgresql.enabled`, `image` | `true`, `postgres:17` | Bundled single-instance PostgreSQL |
@@ -137,6 +138,42 @@ API keys require the original key; generating a replacement cannot recover them.
 Back up the key with the database. Rolling back to a historical manifest from
 before the key was configured can still remove it; restore the original key before
 restarting the router in that case.
+
+### External Keycloak group sync
+
+A 900-second interval can appear even when the sync credential is missing.
+First provision a confidential service account in the router's realm. Grant
+`realm-management` → `view-users` and add the `kc-admin-api` default client
+scope for Keycloak 26.8+. Keep its credential separate from the portal login
+client. Use your secret manager to create `olr-keycloak-sync` in the release
+namespace with the key `OIDC_SYNC_CLIENT_SECRET` before enabling the reference.
+
+Merge these settings into your existing external Keycloak values. Preserve the
+issuer, portal client and other credentials.
+
+```yaml
+keycloak:
+  enabled: false
+env:
+  OIDC_SYNC_CLIENT_ID: olr-sync
+secrets:
+  oidcSyncSecretName: olr-keycloak-sync
+```
+
+The chart reads only that key and leaves the primary credentials in place.
+If the primary `existingSecret` already contains the key, omit the separate
+reference. An explicit reference takes precedence over `envFrom`. A missing
+Secret or key prevents the pod from starting. Restart the router after rotating
+the referenced value. Never put the secret value in the non-secret `env` map.
+
+Check **Admin → Keycloak**. When the database manages authentication,
+[update and activate the draft](../../docs/ADMIN_GUIDE.md#configure-and-test-keycloak-in-admin)
+with the matching client ID and environment reference. Helm does not edit an
+active database revision. Use a recent local administrator login for **Run
+checks → Sync permissions**. Once active, choose **Sync now** and confirm zero
+failures and no remaining users. Verify a test membership change under **Users
+& groups** after the next scheduled run without signing in as the test user.
+Sync refreshes users already known to the router.
 
 ### Public ingress
 

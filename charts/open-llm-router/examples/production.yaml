@@ -15,6 +15,10 @@ keycloak:
 demoBackend:
   enabled: false
 existingSecret: olr-secrets
+# Optional external Keycloak group sync. Create the Secret first with the
+# OIDC_SYNC_CLIENT_SECRET key, then verify the active settings in Admin.
+# secrets:
+#   oidcSyncSecretName: olr-keycloak-sync
 portal:
   baseURL: https://llm.example.org
   cookieSecure: true

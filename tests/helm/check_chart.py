@@ -35,6 +35,24 @@ class HelmChart(unittest.TestCase):
                 self.assertIn("must be a base64-encoded 32-byte key", result.stderr)
                 self.assertNotIn(invalid, result.stderr)
 
+    def test_external_keycloak_sync_uses_one_separate_secret_key(self):
+        defaults = self.render({})
+        self.assertNotIn("OIDC_SYNC_CLIENT_SECRET", str(defaults["Deployment", NAME]))
+        for primary in ["", "site-credentials"]:
+            values = {"existingSecret": primary, "keycloak": {"enabled": False},
+                      "env": {"OIDC_ISSUER": "https://login.example.org/realms/team",
+                              "OIDC_SYNC_CLIENT_ID": "olr-sync"},
+                      "secrets": {"oidcSyncSecretName": "olr-keycloak-sync"}}
+            resources = self.render(values)
+            router = resources["Deployment", NAME]["spec"]["template"]["spec"]["containers"][0]
+            self.assertEqual(router["envFrom"], [{"secretRef": {"name": primary or NAME + "-credentials"}}])
+            key = "OIDC_SYNC_CLIENT_SECRET"
+            self.assertEqual([e for e in router["env"] if e["name"] == key], [
+                {"name": key, "valueFrom": {"secretKeyRef": {"name": "olr-keycloak-sync", "key": key}}}])
+            self.assertNotIn(("Secret", "olr-keycloak-sync"), resources)
+            if not primary:
+                self.assertNotIn(key, resources["Secret", NAME + "-credentials"]["data"])
+
     def test_cors_is_opt_in_and_preserves_origin_configuration(self):
         baseline = self.render({})
         config = yaml.safe_load(baseline["ConfigMap", NAME + "-config"]["data"]["config.yaml"])
@@ -520,6 +538,12 @@ class HelmChart(unittest.TestCase):
                    {"env": {"PORTAL_BASE_URL": "https://wrong.invalid"}},
                    {"env": {"OLR_TRACE_USER_ID": True}}, {"env": {"OIDC_ISSUER": "https://wrong.invalid"}},
                    {"env": {"OLR_DATABASE_URL": "postgres://wrong.invalid/olr"}},
+                   {"secrets": {"oidcSyncSecretName": "sync"}},
+                   {"keycloak": {"enabled": False}, "secrets": {"oidcSyncSecretName": "invalid/name"}},
+                   {"keycloak": {"enabled": False}, "secrets": {"oidcSyncSecretName": "sync",
+                    "env": {"OIDC_SYNC_CLIENT_SECRET": "conflict"}}},
+                   {"keycloak": {"enabled": False}, "secrets": {"oidcSyncSecretName": "sync"},
+                    "env": {"OIDC_SYNC_CLIENT_SECRET": "conflict"}},
                    {"secrets": {"bootstrapAdminPassword": "short"}},
                    {"secrets": {"apiKeyEncryptionKey": "invalid"}},
                    {"secrets": {"env": {"POSTGRES_PASSWORD": "collision"}}},
