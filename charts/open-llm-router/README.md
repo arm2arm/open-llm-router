@@ -63,7 +63,7 @@ services and HTTPS ingress.
 | `postgresql.username`, `database`, `password` | `olr`, `olr`, generated | Database initialization; keep stable after first install |
 | `postgresql.persistence.enabled`, `size`, `storageClass` | `true`, `8Gi`, default class | Database PVC; `false` uses ephemeral storage |
 | `externalDatabase.url` | Empty | Required with bundled PostgreSQL disabled and no `existingSecret` |
-| `keycloak.enabled`, `image` | `true`, `quay.io/keycloak/keycloak:26.8.2` | Bundled development SSO and demo realm |
+| `keycloak.enabled`, `image` | `true`, `quay.io/keycloak/keycloak:26.8.4` | Bundled development SSO and demo realm |
 | `keycloak.baseURL` | `http://localhost:8081` | Browser-visible Keycloak origin; internal backchannel is automatic |
 | `keycloak.adminPassword`, `clientSecret`, `demoUserPassword` | Generated | Initial console, portal-client and staff credentials |
 | `keycloak.persistence.enabled`, `size`, `storageClass` | `true`, `1Gi`, default class | Demo Keycloak data PVC |

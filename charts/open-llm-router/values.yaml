@@ -30,7 +30,7 @@ secrets:
 # Bundled PostgreSQL is ready to use; requires a default StorageClass.
 postgresql:
   enabled: true
-  image: postgres:17@sha256:846a7ddaa67a4b354ae1d21087b683901aa6113a4ed626d3787cfbf6c85e3e07
+  image: postgres:17@sha256:00bac32e99d4924150fa2a55aa5ae7ef0cea493b04f9484af55219ca20152a57
   username: olr
   database: olr
   password: ""
@@ -49,7 +49,7 @@ externalDatabase:
 # Keep baseURL stable after initialization; realm import does not update a realm.
 keycloak:
   enabled: true
-  image: quay.io/keycloak/keycloak:26.8.2@sha256:c68e286cacd87b942ac1939a0a1481461109d6acd3a57dc496969a319a76bbf0
+  image: quay.io/keycloak/keycloak:26.8.4@sha256:d6fa62cdbf02f731d58ecc23d26dc90d3696a7bd839d6452189ad19b454bb165
   baseURL: http://localhost:8081
   # Browser-visible route; baseURL must match its scheme and host.
   ingress:
